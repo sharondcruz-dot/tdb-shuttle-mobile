@@ -114,6 +114,21 @@ void main() {
     );
   });
 
+  testWidgets('a badly encoded link opens the trips screen, not an error page', (
+    tester,
+  ) async {
+    tester.binding.platformDispatcher.defaultRouteNameTestValue =
+        'tdbshuttle://trips?route=%FF&date=2026-12-27';
+    addTearDown(
+      tester.binding.platformDispatcher.clearDefaultRouteNameTestValue,
+    );
+
+    await pumpApp(tester);
+
+    expect(find.text('Pilgrim shuttle buses'), findsOneWidget);
+    expect(find.text('Choose a route to see the buses.'), findsOneWidget);
+  });
+
   testWidgets('system back steps back through route and date choices', (
     tester,
   ) async {

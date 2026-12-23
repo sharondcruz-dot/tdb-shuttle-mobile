@@ -34,7 +34,14 @@ class TripsLink {
         (uri.scheme == scheme && uri.host == host) ||
         (uri.host.isEmpty && uri.path == path);
     if (!isTrips) return null;
-    final query = uri.queryParameters;
+    final Map<String, String> query;
+    try {
+      query = uri.queryParameters;
+    } on FormatException {
+      // Percent-escapes that aren't valid UTF-8, such as `%FF`. Opening the
+      // trips screen as it is beats go_router's error page.
+      return const TripsLink();
+    }
     final route = query['route']?.trim().toUpperCase();
     final dateText = query['date']?.trim();
     return TripsLink(

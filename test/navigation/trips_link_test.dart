@@ -42,6 +42,15 @@ void main() {
     }
   });
 
+  test('badly encoded parameters are ignored instead of throwing', () {
+    for (final link in [
+      'tdbshuttle://trips?route=%FF',
+      'tdbshuttle://trips?route=%E0%A4&date=2026-12-27',
+    ]) {
+      expect(parse(link)!.isEmpty, isTrue, reason: link);
+    }
+  });
+
   test('other links are not trips links', () {
     expect(parse('tdbshuttle://bookings?phone=9876543210'), isNull);
     expect(parse('https://example.com/trips?route=NLK-PMB'), isNull);
