@@ -68,6 +68,7 @@ class _ShuttleAppState extends State<ShuttleApp> {
     _language.dispose();
     _myBookings.dispose();
     _router.dispose();
+    _search.dispose();
     super.dispose();
   }
 
