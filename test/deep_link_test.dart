@@ -35,6 +35,14 @@ Future<void> pumpApp(
 bool isChipSelected(WidgetTester tester, String label) =>
     tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, label)).selected;
 
+/// Whether the whole of [finder]'s widget is inside the screen.
+bool isOnScreen(WidgetTester tester, Finder finder) {
+  final screen =
+      Offset.zero & tester.view.physicalSize / tester.view.devicePixelRatio;
+  final rect = tester.getRect(finder);
+  return screen.contains(rect.topLeft) && screen.contains(rect.bottomRight);
+}
+
 /// Simulates the OS delivering a link while the app is already running.
 Future<void> openLinkWhileRunning(WidgetTester tester, String link) async {
   await tester.binding.handlePushRoute(link);
@@ -143,20 +151,42 @@ void main() {
     );
   });
 
-  testWidgets('a badly encoded link opens the trips screen, not an error page', (
-    tester,
-  ) async {
-    tester.binding.platformDispatcher.defaultRouteNameTestValue =
-        'tdbshuttle://trips?route=%FF&date=2026-12-27';
-    addTearDown(
-      tester.binding.platformDispatcher.clearDefaultRouteNameTestValue,
+  testWidgets('a linked date off the edge of the date row is scrolled into '
+      'view', (tester) async {
+    // A narrow phone: only the first few date chips fit.
+    tester.view.physicalSize = const Size(360 * 3, 780 * 3);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    await pumpApp(tester);
+    expect(isOnScreen(tester, find.text('Tue 29 Dec')), isFalse);
+
+    await openLinkWhileRunning(
+      tester,
+      'tdbshuttle://trips?route=NLK-PMB&date=2026-12-29',
     );
 
-    await pumpApp(tester);
+    expect(isOnScreen(tester, find.text('Tue 29 Dec')), isTrue);
+    expect(isChipSelected(tester, 'Tue 29 Dec'), isTrue);
 
-    expect(find.text('Pilgrim shuttle buses'), findsOneWidget);
-    expect(find.text('Choose a route to see the buses.'), findsOneWidget);
+    await pressSystemBack(tester); // back to today
+    expect(isOnScreen(tester, find.text('Today')), isTrue);
   });
+
+  testWidgets(
+    'a badly encoded link opens the trips screen, not an error page',
+    (tester) async {
+      tester.binding.platformDispatcher.defaultRouteNameTestValue =
+          'tdbshuttle://trips?route=%FF&date=2026-12-27';
+      addTearDown(
+        tester.binding.platformDispatcher.clearDefaultRouteNameTestValue,
+      );
+
+      await pumpApp(tester);
+
+      expect(find.text('Pilgrim shuttle buses'), findsOneWidget);
+      expect(find.text('Choose a route to see the buses.'), findsOneWidget);
+    },
+  );
 
   testWidgets('an unknown route linked while routes fail to load gets the '
       'notice once they load, not a dead-end error', (tester) async {
@@ -220,8 +250,11 @@ void main() {
 
     expect(find.text('Book seats'), findsNothing);
     expect(find.text('10:00 AM'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('Nilakkal – Pamba'), -100,
-        scrollable: find.byType(Scrollable).last);
+    await tester.scrollUntilVisible(
+      find.text('Nilakkal – Pamba'),
+      -100,
+      scrollable: find.byType(Scrollable).last,
+    );
     expect(isChipSelected(tester, 'Nilakkal – Pamba'), isTrue);
   });
 

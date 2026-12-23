@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:provider/provider.dart';
 
 import '../api/models.dart';
@@ -185,35 +186,86 @@ class _RoutePicker extends StatelessWidget {
   }
 }
 
-class _DatePicker extends StatelessWidget {
+/// A row of the 7 days on sale, wider than most phones.
+///
+/// The selected date can change without a tap on this row (a link, the back
+/// button, a restored selection), so whenever it changes the row scrolls
+/// just enough to show it.
+class _DatePicker extends StatefulWidget {
   const _DatePicker({required this.search});
 
   final TripSearchController search;
 
   @override
+  State<_DatePicker> createState() => _DatePickerState();
+}
+
+class _DatePickerState extends State<_DatePicker> {
+  final _scroll = ScrollController();
+  final _selectedChip = GlobalKey();
+  DateTime? _revealedDate;
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final dates = search.availableDates;
+    final search = widget.search;
+    final selected = search.selectedDate;
+    if (_revealedDate == null || !isSameDay(_revealedDate!, selected)) {
+      _revealedDate = selected;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _revealSelected());
+    }
     return SingleChildScrollView(
+      controller: _scroll,
       scrollDirection: Axis.horizontal,
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: Row(
         children: [
-          for (final (i, date) in dates.indexed)
+          for (final (i, date) in search.availableDates.indexed)
             Padding(
               padding: const EdgeInsets.only(right: 8),
               child: ChoiceChip(
+                key: isSameDay(date, selected) ? _selectedChip : null,
                 label: Text(switch (i) {
                   0 => 'Today',
                   1 => 'Tomorrow',
                   _ => formatDay(date),
                 }),
-                selected: isSameDay(date, search.selectedDate),
+                selected: isSameDay(date, selected),
                 onSelected: (_) => search.selectDate(date),
               ),
             ),
         ],
       ),
     );
+  }
+
+  /// Scrolls this row only. `Scrollable.ensureVisible` would also scroll the
+  /// page itself to bring the row on screen, which would be jarring.
+  void _revealSelected() {
+    final chip = _selectedChip.currentContext?.findRenderObject();
+    if (!mounted || chip == null || !_scroll.hasClients) return;
+    final viewport = RenderAbstractViewport.of(chip);
+    // Offsets that put the chip at the row's leading and trailing edge; it
+    // is fully visible anywhere between the two.
+    final atStart = viewport.getOffsetToReveal(chip, 0).offset;
+    final atEnd = viewport.getOffsetToReveal(chip, 1).offset;
+    final position = _scroll.position;
+    final target = position.pixels.clamp(atEnd, atStart).clamp(
+          position.minScrollExtent,
+          position.maxScrollExtent,
+        );
+    if (target != position.pixels) {
+      _scroll.animateTo(
+        target,
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeOut,
+      );
+    }
   }
 }
 
