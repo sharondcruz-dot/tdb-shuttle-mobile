@@ -27,3 +27,24 @@ String formatDay(DateTime date) => DateFormat('EEE d MMM').format(date);
 
 bool isSameDay(DateTime a, DateTime b) =>
     a.year == b.year && a.month == b.month && a.day == b.day;
+
+/// A calendar date as `2026-12-27`, the form used in links and storage.
+String formatIsoDate(DateTime date) =>
+    '${date.year.toString().padLeft(4, '0')}-'
+    '${date.month.toString().padLeft(2, '0')}-'
+    '${date.day.toString().padLeft(2, '0')}';
+
+final RegExp _isoDate = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$');
+
+/// Parses `2026-12-27` into a UTC midnight date. Returns null for anything
+/// else, including dates that do not exist such as `2026-02-30`.
+DateTime? parseIsoDate(String? text) {
+  final match = _isoDate.firstMatch(text?.trim() ?? '');
+  if (match == null) return null;
+  final [year, month, day] = [
+    for (var i = 1; i <= 3; i++) int.parse(match.group(i)!),
+  ];
+  final date = DateTime.utc(year, month, day);
+  // DateTime rolls 30 Feb over to 2 Mar; reject instead of guessing.
+  return date.month == month && date.day == day ? date : null;
+}

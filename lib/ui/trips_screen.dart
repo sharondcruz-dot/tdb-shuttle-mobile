@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:provider/provider.dart';
 
 import '../api/models.dart';
@@ -18,25 +19,34 @@ class TripsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final search = context.watch<TripSearchController>();
-    return Scaffold(
-      appBar: AppBar(title: const Text('Pilgrim shuttle buses')),
-      body: RefreshIndicator(
-        onRefresh: search.refresh,
-        child: ListView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          children: [
-            const _SectionTitle('Route'),
-            _RoutePicker(search: search),
-            const _SectionTitle('Date'),
-            _DatePicker(search: search),
-            const Padding(
-              padding: EdgeInsets.fromLTRB(16, 4, 16, 0),
-              child: Text('All times are Indian Standard Time (IST).'),
-            ),
-            const Divider(height: 24),
-            ..._tripSection(context, search),
-          ],
+    // While there is an earlier route or date to go back to, the system back
+    // button returns to it instead of leaving the app.
+    return PopScope(
+      canPop: !search.canGoBack,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) search.goBack();
+      },
+      child: Scaffold(
+        appBar: AppBar(title: const Text('Pilgrim shuttle buses')),
+        body: RefreshIndicator(
+          onRefresh: search.refresh,
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            children: [
+              if (search.notice case final notice?) _NoticeBanner(notice),
+              const _SectionTitle('Route'),
+              _RoutePicker(search: search),
+              const _SectionTitle('Date'),
+              _DatePicker(search: search),
+              const Padding(
+                padding: EdgeInsets.fromLTRB(16, 4, 16, 0),
+                child: Text('All times are Indian Standard Time (IST).'),
+              ),
+              const Divider(height: 24),
+              ..._tripSection(context, search),
+            ],
+          ),
         ),
       ),
     );
@@ -101,6 +111,37 @@ class TripsScreen extends StatelessWidget {
   }
 }
 
+/// Explains why the screen isn't showing exactly what a link asked for.
+class _NoticeBanner extends StatelessWidget {
+  const _NoticeBanner(this.notice);
+
+  final SelectionNotice notice;
+
+  @override
+  Widget build(BuildContext context) {
+    final message = switch (notice) {
+      SelectionNotice.routeNotFound =>
+        'That route is not available. Choose a route below.',
+      SelectionNotice.dateNotOnSale =>
+        "Buses for that date aren't on sale. Showing today's buses.",
+    };
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+      // Announced by screen readers, which otherwise wouldn't notice it.
+      child: Semantics(
+        liveRegion: true,
+        child: Card(
+          color: Theme.of(context).colorScheme.secondaryContainer,
+          child: ListTile(
+            leading: const Icon(Icons.info_outline),
+            title: Text(message),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _SectionTitle extends StatelessWidget {
   const _SectionTitle(this.text);
 
@@ -145,35 +186,86 @@ class _RoutePicker extends StatelessWidget {
   }
 }
 
-class _DatePicker extends StatelessWidget {
+/// A row of the 7 days on sale, wider than most phones.
+///
+/// The selected date can change without a tap on this row (a link, the back
+/// button, a restored selection), so whenever it changes the row scrolls
+/// just enough to show it.
+class _DatePicker extends StatefulWidget {
   const _DatePicker({required this.search});
 
   final TripSearchController search;
 
   @override
+  State<_DatePicker> createState() => _DatePickerState();
+}
+
+class _DatePickerState extends State<_DatePicker> {
+  final _scroll = ScrollController();
+  final _selectedChip = GlobalKey();
+  DateTime? _revealedDate;
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final dates = search.availableDates;
+    final search = widget.search;
+    final selected = search.selectedDate;
+    if (_revealedDate == null || !isSameDay(_revealedDate!, selected)) {
+      _revealedDate = selected;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _revealSelected());
+    }
     return SingleChildScrollView(
+      controller: _scroll,
       scrollDirection: Axis.horizontal,
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: Row(
         children: [
-          for (final (i, date) in dates.indexed)
+          for (final (i, date) in search.availableDates.indexed)
             Padding(
               padding: const EdgeInsets.only(right: 8),
               child: ChoiceChip(
+                key: isSameDay(date, selected) ? _selectedChip : null,
                 label: Text(switch (i) {
                   0 => 'Today',
                   1 => 'Tomorrow',
                   _ => formatDay(date),
                 }),
-                selected: isSameDay(date, search.selectedDate),
+                selected: isSameDay(date, selected),
                 onSelected: (_) => search.selectDate(date),
               ),
             ),
         ],
       ),
     );
+  }
+
+  /// Scrolls this row only. `Scrollable.ensureVisible` would also scroll the
+  /// page itself to bring the row on screen, which would be jarring.
+  void _revealSelected() {
+    final chip = _selectedChip.currentContext?.findRenderObject();
+    if (!mounted || chip == null || !_scroll.hasClients) return;
+    final viewport = RenderAbstractViewport.of(chip);
+    // Offsets that put the chip at the row's leading and trailing edge; it
+    // is fully visible anywhere between the two.
+    final atStart = viewport.getOffsetToReveal(chip, 0).offset;
+    final atEnd = viewport.getOffsetToReveal(chip, 1).offset;
+    final position = _scroll.position;
+    final target = position.pixels.clamp(atEnd, atStart).clamp(
+          position.minScrollExtent,
+          position.maxScrollExtent,
+        );
+    if (target != position.pixels) {
+      _scroll.animateTo(
+        target,
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeOut,
+      );
+    }
   }
 }
 

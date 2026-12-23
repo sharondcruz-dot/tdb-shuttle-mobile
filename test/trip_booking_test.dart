@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tdb_shuttle_mobile/api/mock_shuttle_api.dart';
 import 'package:tdb_shuttle_mobile/app.dart';
+import 'package:tdb_shuttle_mobile/state/selection_store.dart';
 import 'package:tdb_shuttle_mobile/util/clock.dart';
 
 // 23 Dec 2026, 09:00 IST: the 4, 6 and 8 AM buses have already left.
@@ -16,8 +17,16 @@ MockShuttleApi instantApi({double failureRate = 0}) => MockShuttleApi(
       clock: clock,
     );
 
-Future<void> pumpApp(WidgetTester tester, MockShuttleApi api) async {
-  await tester.pumpWidget(ShuttleApp(api: api, clock: clock));
+Future<void> pumpApp(
+  WidgetTester tester,
+  MockShuttleApi api, {
+  SelectionStore? store,
+}) async {
+  await tester.pumpWidget(ShuttleApp(
+    api: api,
+    clock: clock,
+    selectionStore: store ?? MemorySelectionStore(),
+  ));
   await tester.pumpAndSettle();
 }
 
