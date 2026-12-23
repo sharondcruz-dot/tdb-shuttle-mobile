@@ -135,10 +135,31 @@ class TripSearchController extends ChangeNotifier {
   }
 
   /// Returns to the previous selection. Returns false if there is none.
+  ///
+  /// An earlier selection is checked again first: its date may have gone off
+  /// sale (the app was left open overnight) and its route may have turned
+  /// out to be unknown once the routes loaded. A step that no longer differs
+  /// from what is on screen after those checks is skipped.
   bool goBack() {
-    if (_history.isEmpty) return false;
-    _apply(_history.removeLast());
-    return true;
+    while (_history.isNotEmpty) {
+      final previous = _stillValid(_history.removeLast());
+      if (previous != _selection) {
+        _apply(previous);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  TripSelection _stillValid(TripSelection selection) {
+    var valid = selection;
+    if (!_isOnSale(valid.date)) valid = valid.withDate(_today);
+    if (_routes case Loaded(value: final routes)
+        when valid.routeId != null &&
+            !routes.any((r) => r.id == valid.routeId)) {
+      valid = valid.withRoute(null);
+    }
+    return valid;
   }
 
   void _moveTo(TripSelection next, {SelectionNotice? notice}) {

@@ -248,6 +248,65 @@ void main() {
 
       expect(shownTrips(search).first.routeId, 'NLK-PMB');
     });
+
+    test('back to a date that went off sale overnight shows today', () async {
+      var now = DateTime.utc(2026, 12, 23, 3, 30); // 23 Dec, 09:00 IST
+      final overnight = TripSearchController(
+        api: instantApi(),
+        clock: Clock(() => now),
+        store: MemorySelectionStore(),
+      );
+      await overnight.loadRoutes();
+      overnight.selectRoute('NLK-PMB'); // on 23 Dec
+      overnight.selectRoute('ERU-PMB');
+
+      now = DateTime.utc(2026, 12, 24, 3, 30); // the next morning
+      expect(overnight.goBack(), isTrue);
+
+      expect(
+        overnight.selection,
+        TripSelection(routeId: 'NLK-PMB', date: DateTime.utc(2026, 12, 24)),
+        reason: 'not the 23rd, whose buses have all left',
+      );
+    });
+
+    test('back skips a step that no longer differs once rechecked', () async {
+      var now = DateTime.utc(2026, 12, 23, 3, 30);
+      final overnight = TripSearchController(
+        api: instantApi(),
+        clock: Clock(() => now),
+        store: MemorySelectionStore(),
+      );
+      await overnight.loadRoutes();
+      overnight.selectRoute('NLK-PMB');
+      overnight.selectDate(DateTime.utc(2026, 12, 24));
+      overnight.selectDate(DateTime.utc(2026, 12, 23));
+
+      // Overnight the 23rd goes off sale and the 24th becomes today, so the
+      // step back to the 24th would show what is already on screen.
+      now = DateTime.utc(2026, 12, 24, 3, 30);
+      overnight.selectDate(DateTime.utc(2026, 12, 24));
+      expect(overnight.goBack(), isTrue);
+
+      expect(overnight.selection.routeId, isNull);
+    });
+
+    test('back to a route found to be unknown clears the route', () async {
+      final early = TripSearchController(
+        api: instantApi(),
+        clock: clock,
+        store: MemorySelectionStore(),
+      );
+      early.openLink(
+        TripsLink.tryParse(Uri.parse('tdbshuttle://trips?route=XYZ-PMB'))!,
+      );
+      early.selectDate(today.add(const Duration(days: 1)));
+      await early.start(); // routes load; XYZ-PMB is unknown
+
+      expect(early.goBack(), isTrue);
+
+      expect(early.selection, TripSelection(date: today));
+    });
   });
 
   group('saved selection', () {
