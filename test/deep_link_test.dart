@@ -41,6 +41,34 @@ Future<void> openLinkWhileRunning(WidgetTester tester, String link) async {
   await tester.pumpAndSettle();
 }
 
+Future<void> openBookingForm(
+  WidgetTester tester,
+  String route,
+  String time,
+) async {
+  await tester.tap(find.text(route));
+  await tester.pumpAndSettle();
+  await tester.scrollUntilVisible(
+    find.text(time),
+    100,
+    scrollable: find.byType(Scrollable).last,
+  );
+  await tester.tap(find.text(time));
+  await tester.pumpAndSettle();
+  expect(find.text('Book seats'), findsOneWidget);
+}
+
+/// Brings the route and date chips back on screen; rows scrolled far away
+/// are not built.
+Future<void> scrollToTop(WidgetTester tester) async {
+  await tester.scrollUntilVisible(
+    find.text('Route'),
+    -300,
+    scrollable: find.byType(Scrollable).last,
+  );
+  await tester.pumpAndSettle();
+}
+
 /// Simulates the Android system back button.
 Future<void> pressSystemBack(WidgetTester tester) async {
   await tester.binding.handlePopRoute();
@@ -195,6 +223,56 @@ void main() {
     await tester.scrollUntilVisible(find.text('Nilakkal – Pamba'), -100,
         scrollable: find.byType(Scrollable).last);
     expect(isChipSelected(tester, 'Nilakkal – Pamba'), isTrue);
+  });
+
+  testWidgets('a link opened over the booking form closes it and shows the '
+      "link's route and date", (tester) async {
+    await pumpApp(tester);
+    await openBookingForm(tester, 'Nilakkal – Pamba', '10:00 AM');
+
+    await openLinkWhileRunning(
+      tester,
+      'tdbshuttle://trips?route=ERU-PMB&date=2026-12-27',
+    );
+
+    expect(find.text('Book seats'), findsNothing);
+    await scrollToTop(tester);
+    expect(isChipSelected(tester, 'Erumeli – Pamba'), isTrue);
+    expect(isChipSelected(tester, 'Sun 27 Dec'), isTrue);
+  });
+
+  testWidgets('a link opened while a booking is being sent leaves the form '
+      'open, so the booking is not lost', (tester) async {
+    final api = MockShuttleApi(
+      failureRate: 0,
+      minDelay: const Duration(seconds: 1),
+      maxDelay: const Duration(seconds: 1),
+      clock: clock,
+    );
+    await pumpApp(tester, api: api);
+    await openBookingForm(tester, 'Nilakkal – Pamba', '10:00 AM');
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Pilgrim name'),
+      'Ravi Kumar',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Phone number'),
+      '9876543210',
+    );
+    await tester.tap(find.text('Book 1 seat'));
+    await tester.pump(const Duration(milliseconds: 100));
+
+    await tester.binding.handlePushRoute(
+      'tdbshuttle://trips?route=ERU-PMB&date=2026-12-27',
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('Book seats'), findsOneWidget);
+
+    await tester.pumpAndSettle(); // the booking reply arrives
+    expect(find.text('Book seats'), findsNothing);
+    expect(find.textContaining('Booked 1 seat'), findsOneWidget);
+    await scrollToTop(tester);
+    expect(isChipSelected(tester, 'Erumeli – Pamba'), isTrue);
   });
 
   testWidgets('the selection survives the app being closed and reopened', (
