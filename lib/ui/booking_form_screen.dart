@@ -49,12 +49,12 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
 
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
-    final booking = await _controller.submit(BookingRequest(
+    final booking = await _controller.submit(
       tripId: widget.trip.id,
       name: _name.text.trim(),
       phone: _phone.text.trim(),
       seats: _seats,
-    ));
+    );
     if (booking != null && mounted) Navigator.of(context).pop(booking);
   }
 
@@ -81,6 +81,9 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
                     const SizedBox(height: 16),
                     TextFormField(
                       controller: _name,
+                      // Locked while sending, so what is on screen is what
+                      // was sent.
+                      readOnly: _controller.isSubmitting,
                       decoration: const InputDecoration(
                         labelText: 'Pilgrim name',
                         border: OutlineInputBorder(),
@@ -94,6 +97,7 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
                     const SizedBox(height: 8),
                     TextFormField(
                       controller: _phone,
+                      readOnly: _controller.isSubmitting,
                       decoration: const InputDecoration(
                         labelText: 'Phone number',
                         prefixText: '+91 ',
@@ -108,6 +112,7 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
                     _SeatStepper(
                       value: _seats,
                       max: _maxSeats,
+                      enabled: !_controller.isSubmitting,
                       onChanged: (v) => setState(() => _seats = v),
                     ),
                     Text(
@@ -122,10 +127,11 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
                       ),
                     ],
                     const SizedBox(height: 24),
-                    // Known gap, fixed in P3: the button stays tappable while
-                    // a request is in flight, so a double tap books twice.
+                    // Disabled while a request is in flight. The controller
+                    // also ignores a second submit, for taps that land in the
+                    // same frame before this button is rebuilt.
                     FilledButton(
-                      onPressed: _submit,
+                      onPressed: _controller.isSubmitting ? null : _submit,
                       child: _controller.isSubmitting
                           ? const SizedBox.square(
                               dimension: 20,
@@ -183,11 +189,13 @@ class _SeatStepper extends StatelessWidget {
   const _SeatStepper({
     required this.value,
     required this.max,
+    required this.enabled,
     required this.onChanged,
   });
 
   final int value;
   final int max;
+  final bool enabled;
   final ValueChanged<int> onChanged;
 
   @override
@@ -199,7 +207,7 @@ class _SeatStepper extends StatelessWidget {
         ),
         IconButton.outlined(
           tooltip: 'Remove a seat',
-          onPressed: value > 1 ? () => onChanged(value - 1) : null,
+          onPressed: enabled && value > 1 ? () => onChanged(value - 1) : null,
           icon: const Icon(Icons.remove),
         ),
         Padding(
@@ -208,7 +216,7 @@ class _SeatStepper extends StatelessWidget {
         ),
         IconButton.outlined(
           tooltip: 'Add a seat',
-          onPressed: value < max ? () => onChanged(value + 1) : null,
+          onPressed: enabled && value < max ? () => onChanged(value + 1) : null,
           icon: const Icon(Icons.add),
         ),
       ],

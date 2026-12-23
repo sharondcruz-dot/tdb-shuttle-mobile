@@ -15,6 +15,7 @@ import 'shuttle_api.dart';
 class MockShuttleApi implements ShuttleApi {
   MockShuttleApi({
     this.failureRate = 0.2,
+    this.lostResponseRate = 0.5,
     this.minDelay = const Duration(milliseconds: 200),
     this.maxDelay = const Duration(milliseconds: 1500),
     this.clock = const Clock(),
@@ -26,6 +27,13 @@ class MockShuttleApi implements ShuttleApi {
   /// Chance (0–1) that a call throws a network error. Mutable so tests and
   /// demos can switch failures on and off.
   double failureRate;
+
+  /// Of the calls that fail, the share of changes (booking, cancelling) that
+  /// did reach the server and take effect, with only the reply lost on the
+  /// way back. This is what a pilgrim on a bad network hits: the seats are
+  /// taken, but the app only sees an error. The rest never arrived at all.
+  /// Mutable so tests can make it always (1) or never (0) happen.
+  double lostResponseRate;
 
   final Duration minDelay;
   final Duration maxDelay;
@@ -50,6 +58,8 @@ class MockShuttleApi implements ShuttleApi {
 
   final Map<String, _TripRecord> _trips = {};
   final Map<String, Booking> _bookings = {};
+  final Map<String, ({String bookingId, String fingerprint})> _keyedBookings =
+      {};
   int _nextBookingNumber = 1;
 
   void _seed() {
@@ -74,12 +84,36 @@ class MockShuttleApi implements ShuttleApi {
     }
   }
 
-  Future<void> _simulateNetwork() async {
+  Future<void> _delay() {
     final delay = minDelay + (maxDelay - minDelay) * _random.nextDouble();
-    await Future<void>.delayed(delay);
-    if (_random.nextDouble() < failureRate) {
+    return Future<void>.delayed(delay);
+  }
+
+  bool _callFails() => _random.nextDouble() < failureRate;
+
+  /// A read: it either gets through and answers, or fails and nothing
+  /// happened.
+  Future<void> _simulateNetwork() async {
+    await _delay();
+    if (_callFails()) throw const ApiException.network();
+  }
+
+  /// A call that changes data. When it fails, it may still have taken effect
+  /// on the server ([lostResponseRate]); the caller sees the same network
+  /// error either way and cannot tell which.
+  Future<T> _change<T>(T Function() apply) async {
+    await _delay();
+    if (_callFails()) {
+      if (_random.nextDouble() < lostResponseRate) {
+        try {
+          apply();
+        } on ApiException {
+          // The server refused it; the reply that would say so is lost too.
+        }
+      }
       throw const ApiException.network();
     }
+    return apply();
   }
 
   @override
@@ -104,8 +138,25 @@ class MockShuttleApi implements ShuttleApi {
   }
 
   @override
-  Future<Booking> createBooking(BookingRequest request) async {
-    await _simulateNetwork();
+  Future<Booking> createBooking(BookingRequest request) =>
+      _change(() => _applyBooking(request));
+
+  /// The server side of [createBooking].
+  ///
+  /// A request that carries an idempotency key is only ever applied once:
+  /// sending the same key and details again returns the booking made the
+  /// first time, whatever has happened to the seats since. That is what makes
+  /// a retry after a lost reply safe.
+  Booking _applyBooking(BookingRequest request) {
+    final key = request.idempotencyKey;
+    final earlier = key == null ? null : _keyedBookings[key];
+    if (earlier != null) {
+      if (earlier.fingerprint != _fingerprint(request)) {
+        throw const ApiException(ApiErrorCode.idempotencyKeyReused,
+            'This request was already used for different booking details.');
+      }
+      return _bookings[earlier.bookingId]!;
+    }
     final trip = _trips[request.tripId];
     if (trip == null) {
       throw const ApiException(ApiErrorCode.notFound, 'This bus was not found.');
@@ -145,8 +196,17 @@ class MockShuttleApi implements ShuttleApi {
       status: BookingStatus.confirmed,
     );
     _bookings[booking.id] = booking;
+    if (key != null) {
+      _keyedBookings[key] = (
+        bookingId: booking.id,
+        fingerprint: _fingerprint(request),
+      );
+    }
     return booking;
   }
+
+  static String _fingerprint(BookingRequest r) =>
+      '${r.tripId}|${r.name.trim()}|${r.phone.trim()}|${r.seats}';
 
   @override
   Future<List<Booking>> getBookings(String phone) async {
@@ -156,8 +216,10 @@ class MockShuttleApi implements ShuttleApi {
   }
 
   @override
-  Future<Booking> cancelBooking(String bookingId) async {
-    await _simulateNetwork();
+  Future<Booking> cancelBooking(String bookingId) =>
+      _change(() => _applyCancel(bookingId));
+
+  Booking _applyCancel(String bookingId) {
     final booking = _bookings[bookingId];
     if (booking == null) {
       throw const ApiException(

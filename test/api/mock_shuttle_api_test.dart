@@ -99,6 +99,119 @@ void main() {
     );
   });
 
+  group('a failed booking that reached the server', () {
+    late MockShuttleApi api;
+    late Trip trip;
+
+    setUp(() async {
+      api = instantApi();
+      trip = await tripAt(api, today, '10:00 AM'); // 10 seats left
+    });
+
+    /// Every call fails; the booking is taken by the server regardless.
+    Future<void> bookWithLostReply(BookingRequest r) async {
+      api
+        ..failureRate = 1
+        ..lostResponseRate = 1;
+      await expectLater(api.createBooking(r),
+          throwsA(isA<ApiException>().having((e) => e.isRetryable, 'retryable', true)));
+      api.failureRate = 0;
+    }
+
+    Future<int> seatsLeft() async =>
+        (await tripAt(api, today, '10:00 AM')).remainingSeats;
+
+    test('did take the seats, though the caller only saw an error', () async {
+      await bookWithLostReply(request(trip, seats: 2));
+
+      expect(await seatsLeft(), 8);
+      expect(await api.getBookings('9876543210'), hasLength(1));
+    });
+
+    test('a request that never arrived takes nothing', () async {
+      api
+        ..failureRate = 1
+        ..lostResponseRate = 0;
+      await expectLater(api.createBooking(request(trip)), throwsA(isA<ApiException>()));
+      api.failureRate = 0;
+
+      expect(await seatsLeft(), 10);
+      expect(await api.getBookings('9876543210'), isEmpty);
+    });
+
+    test('retrying without a key books twice', () async {
+      await bookWithLostReply(request(trip, seats: 2));
+
+      await api.createBooking(request(trip, seats: 2));
+
+      expect(await api.getBookings('9876543210'), hasLength(2));
+      expect(await seatsLeft(), 6);
+    });
+
+    test('retrying with the same key returns the first booking, once',
+        () async {
+      BookingRequest keyed(int seats) => BookingRequest(
+          tripId: trip.id,
+          name: 'Ravi Kumar',
+          phone: '9876543210',
+          seats: seats,
+          idempotencyKey: 'key-1');
+      await bookWithLostReply(keyed(2));
+      final bookingsAfterFailure = await api.getBookings('9876543210');
+
+      final retried = await api.createBooking(keyed(2));
+
+      expect(retried.id, bookingsAfterFailure.single.id);
+      expect(await api.getBookings('9876543210'), hasLength(1));
+      expect(await seatsLeft(), 8);
+    });
+
+    test('a replayed key still answers after the seats have changed',
+        () async {
+      final request = BookingRequest(
+          tripId: trip.id,
+          name: 'Ravi Kumar',
+          phone: '9876543210',
+          seats: 10,
+          idempotencyKey: 'key-1');
+      final first = await api.createBooking(request); // the bus is now full
+
+      final replay = await api.createBooking(request);
+
+      expect(replay.id, first.id);
+    });
+
+    test('the same key with different details is refused', () async {
+      BookingRequest keyed(int seats) => BookingRequest(
+          tripId: trip.id,
+          name: 'Ravi Kumar',
+          phone: '9876543210',
+          seats: seats,
+          idempotencyKey: 'key-1');
+      await api.createBooking(keyed(2));
+
+      await expectLater(
+        api.createBooking(keyed(3)),
+        throwsA(isA<ApiException>().having(
+            (e) => e.code, 'code', ApiErrorCode.idempotencyKeyReused)),
+      );
+      expect(await seatsLeft(), 8);
+    });
+
+    test('different keys are different bookings', () async {
+      for (final key in ['a', 'b']) {
+        await api.createBooking(BookingRequest(
+            tripId: trip.id,
+            name: 'Ravi Kumar',
+            phone: '9876543210',
+            seats: 1,
+            idempotencyKey: key));
+      }
+
+      expect(await api.getBookings('9876543210'), hasLength(2));
+    });
+  });
+
   group('IST helpers', () {
     test('format times in IST whatever the device time zone', () {
       expect(formatIstTime(DateTime.utc(2026, 12, 23, 4, 30)), '10:00 AM');
