@@ -130,7 +130,7 @@ class AppLocalizationsMl extends AppLocalizations {
   String get invalidPhone => '10 അക്കമുള്ള ഇന്ത്യൻ മൊബൈൽ നമ്പർ നൽകുക';
 
   @override
-  String get phoneUsedToBook => 'ബുക്ക് ചെയ്ത ഫോൺ നമ്പർ';
+  String get phoneUsedToBook => 'ബുക്ക് ചെയ്യാൻ ഉപയോഗിച്ച നമ്പർ';
 
   @override
   String get showMyBookings => 'എന്റെ ബുക്കിംഗുകൾ കാണിക്കുക';

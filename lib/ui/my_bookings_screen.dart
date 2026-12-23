@@ -10,6 +10,7 @@ import '../util/clock.dart';
 import '../util/phone_input_formatter.dart';
 import '../util/validators.dart';
 import 'status_views.dart';
+import 'wrapping_app_bar.dart';
 
 /// A pilgrim enters their phone number and sees, and can cancel, their
 /// bookings.
@@ -52,7 +53,7 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
     final now = context.read<Clock>().now();
     final l10n = context.l10n;
     return Scaffold(
-      appBar: AppBar(title: Text(l10n.myBookings)),
+      appBar: wrappingAppBar(context, title: l10n.myBookings),
       body: RefreshIndicator(
         onRefresh: controller.reload,
         child: ListView(
@@ -64,7 +65,14 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
               child: TextFormField(
                 controller: _phone,
                 decoration: InputDecoration(
-                  labelText: l10n.phoneUsedToBook,
+                  label: Text(
+                    l10n.phoneNumber,
+                    softWrap: true,
+                    overflow: TextOverflow.visible,
+                  ),
+                  // Labels wrap rather than being cut off at large font
+                  // sizes; the longer explanation goes in the helper.
+                  helper: Text(l10n.phoneUsedToBook),
                   prefixText: '+91 ',
                   border: const OutlineInputBorder(),
                 ),
@@ -190,14 +198,13 @@ class BookingCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
+            // Wraps rather than a Row, so the status moves under the route
+            // when both don't fit (large font sizes, Malayalam).
+            Wrap(
+              spacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                Expanded(
-                  child: Text(
-                    booking.routeName,
-                    style: theme.textTheme.titleMedium,
-                  ),
-                ),
+                Text(booking.routeName, style: theme.textTheme.titleMedium),
                 Chip(label: Text(status)),
               ],
             ),

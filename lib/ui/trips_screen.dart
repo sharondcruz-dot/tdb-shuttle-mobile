@@ -15,10 +15,30 @@ import '../util/ist.dart';
 import 'booking_form_screen.dart';
 import 'my_bookings_screen.dart';
 import 'status_views.dart';
+import 'wrapping_app_bar.dart';
 
 /// Pick a route and a date, then see that day's buses.
-class TripsScreen extends StatelessWidget {
+class TripsScreen extends StatefulWidget {
   const TripsScreen({super.key});
+
+  @override
+  State<TripsScreen> createState() => _TripsScreenState();
+}
+
+class _TripsScreenState extends State<TripsScreen> {
+  /// One per trip row, so focus can be put back on the bus just booked.
+  final _tripFocus = <String, FocusNode>{};
+
+  FocusNode _focusFor(String tripId) =>
+      _tripFocus.putIfAbsent(tripId, () => FocusNode(debugLabel: tripId));
+
+  @override
+  void dispose() {
+    for (final node in _tripFocus.values) {
+      node.dispose();
+    }
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -32,8 +52,9 @@ class TripsScreen extends StatelessWidget {
         if (!didPop) search.goBack();
       },
       child: Scaffold(
-        appBar: AppBar(
-          title: Text(l10n.appTitle),
+        appBar: wrappingAppBar(
+          context,
+          title: l10n.appTitle,
           actions: [
             const _LanguageMenu(),
             IconButton(
@@ -95,6 +116,7 @@ class TripsScreen extends StatelessWidget {
             TripTile(
               trip: trip,
               now: now,
+              focusNode: _focusFor(trip.id),
               onTap: () => _openBooking(context, search, trip),
             ),
         ],
@@ -121,6 +143,10 @@ class TripsScreen extends StatelessWidget {
       return;
     }
     search.applyBooking(booking);
+    // Focus goes back to the bus just booked, which now shows the seats
+    // left, rather than to the top of the screen. The result itself is read
+    // out by the snackbar, a live region.
+    _focusFor(booking.tripId).requestFocus();
     messenger.showSnackBar(SnackBar(
       content: Text(l10n.bookedMessage(l10n.seats(booking.seats), booking.id)),
       action: SnackBarAction(
@@ -295,11 +321,19 @@ class _DatePickerState extends State<_DatePicker> {
               padding: const EdgeInsets.only(right: 8),
               child: ChoiceChip(
                 key: isSameDay(date, selected) ? _selectedChip : null,
-                label: Text(switch (i) {
-                  0 => context.l10n.today,
-                  1 => context.l10n.tomorrow,
-                  _ => context.day(date),
-                }),
+                label: Text(
+                  switch (i) {
+                    0 => context.l10n.today,
+                    1 => context.l10n.tomorrow,
+                    _ => context.day(date),
+                  },
+                  // Read out in full: "Friday 25 December", not "Fri 25 Dec".
+                  semanticsLabel: switch (i) {
+                    0 => '${context.l10n.today}, ${context.fullDay(date)}',
+                    1 => '${context.l10n.tomorrow}, ${context.fullDay(date)}',
+                    _ => context.fullDay(date),
+                  },
+                ),
                 selected: isSameDay(date, selected),
                 onSelected: (_) => search.selectDate(date),
               ),
@@ -335,10 +369,17 @@ class _DatePickerState extends State<_DatePicker> {
 }
 
 class TripTile extends StatelessWidget {
-  const TripTile({super.key, required this.trip, required this.now, this.onTap});
+  const TripTile({
+    super.key,
+    required this.trip,
+    required this.now,
+    this.focusNode,
+    this.onTap,
+  });
 
   final Trip trip;
   final DateTime now;
+  final FocusNode? focusNode;
   final VoidCallback? onTap;
 
   @override
@@ -350,9 +391,12 @@ class TripTile extends StatelessWidget {
         : trip.isFull
             ? l10n.full
             : l10n.seatsLeft(trip.remainingSeats, trip.capacity);
+    final time = context.istTime(trip.departure);
     return ListTile(
+      focusNode: focusNode,
       leading: const Icon(Icons.directions_bus),
-      title: Text(context.istTime(trip.departure)),
+      // Read out as "10:00 AM IST, 10 of 40 seats left, button".
+      title: Text(time, semanticsLabel: '$time IST'),
       subtitle: Text(status),
       trailing: bookable ? const Icon(Icons.chevron_right) : null,
       enabled: bookable,

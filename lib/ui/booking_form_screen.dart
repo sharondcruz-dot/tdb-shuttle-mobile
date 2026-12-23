@@ -11,6 +11,7 @@ import '../state/pending_booking_keys.dart';
 import '../util/phone_input_formatter.dart';
 import '../util/validators.dart';
 import 'status_views.dart';
+import 'wrapping_app_bar.dart';
 
 
 /// Book seats on one trip. Pops with the confirmed [Booking].
@@ -74,7 +75,7 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
         return PopScope(
           canPop: !_controller.isSubmitting,
           child: Scaffold(
-            appBar: AppBar(title: Text(l10n.bookSeatsTitle)),
+            appBar: wrappingAppBar(context, title: l10n.bookSeatsTitle),
             body: SafeArea(
               child: Form(
                 key: _formKey,
@@ -89,7 +90,12 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
                       // was sent.
                       readOnly: _controller.isSubmitting,
                       decoration: InputDecoration(
-                        labelText: l10n.pilgrimName,
+                        // Wraps rather than being cut off at large font sizes.
+                        label: Text(
+                          l10n.pilgrimName,
+                          softWrap: true,
+                          overflow: TextOverflow.visible,
+                        ),
                         border: const OutlineInputBorder(),
                       ),
                       textCapitalization: TextCapitalization.words,
@@ -103,7 +109,11 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
                       controller: _phone,
                       readOnly: _controller.isSubmitting,
                       decoration: InputDecoration(
-                        labelText: l10n.phoneNumber,
+                        label: Text(
+                          l10n.phoneNumber,
+                          softWrap: true,
+                          overflow: TextOverflow.visible,
+                        ),
                         prefixText: '+91 ',
                         border: const OutlineInputBorder(),
                       ),
@@ -125,9 +135,14 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
                     ),
                     if (error != null) ...[
                       const SizedBox(height: 16),
-                      Text(
-                        describeError(l10n, error),
-                        style: TextStyle(color: Theme.of(context).colorScheme.error),
+                      // A live region: screen readers read the failure out
+                      // as it appears, wherever their focus is.
+                      Semantics(
+                        liveRegion: true,
+                        child: Text(
+                          describeError(l10n, error),
+                          style: TextStyle(color: Theme.of(context).colorScheme.error),
+                        ),
                       ),
                     ],
                     const SizedBox(height: 24),
@@ -137,17 +152,24 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
                     FilledButton(
                       onPressed: _controller.isSubmitting ? null : _submit,
                       child: _controller.isSubmitting
-                          ? const SizedBox.square(
+                          ? SizedBox.square(
                               dimension: 20,
-                              child: CircularProgressIndicator(strokeWidth: 2),
+                              // The button keeps a name while it spins.
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                semanticsLabel: l10n.sendingBooking,
+                              ),
                             )
                           : Text(l10n.bookButton(l10n.seats(_seats))),
                     ),
                     if (_controller.isSubmitting) ...[
                       const SizedBox(height: 8),
-                      Text(
-                        l10n.sendingBooking,
-                        textAlign: TextAlign.center,
+                      Semantics(
+                        liveRegion: true,
+                        child: Text(
+                          l10n.sendingBooking,
+                          textAlign: TextAlign.center,
+                        ),
                       ),
                     ],
                   ],
@@ -203,23 +225,48 @@ class _SeatStepper extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final canRemove = enabled && value > 1;
+    final canAdd = enabled && value < max;
     return Row(
       children: [
+        // One adjustable control for screen readers: "Seats, 2", and swipe
+        // up or down to change it. The buttons stay for those who prefer
+        // them.
         Expanded(
-          child: Text(context.l10n.seatsHeading, style: Theme.of(context).textTheme.titleMedium),
+          child: Semantics(
+            label: l10n.seatsHeading,
+            value: '$value',
+            increasedValue: canAdd ? '${value + 1}' : null,
+            decreasedValue: canRemove ? '${value - 1}' : null,
+            onIncrease: canAdd ? () => onChanged(value + 1) : null,
+            onDecrease: canRemove ? () => onChanged(value - 1) : null,
+            child: ExcludeSemantics(
+              child: Text(
+                l10n.seatsHeading,
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+            ),
+          ),
         ),
         IconButton.outlined(
-          tooltip: context.l10n.removeSeat,
-          onPressed: enabled && value > 1 ? () => onChanged(value - 1) : null,
+          tooltip: l10n.removeSeat,
+          onPressed: canRemove ? () => onChanged(value - 1) : null,
           icon: const Icon(Icons.remove),
         ),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Text('$value', style: Theme.of(context).textTheme.headlineSmall),
+          // Already read out as the value of "Seats".
+          child: ExcludeSemantics(
+            child: Text(
+              '$value',
+              style: Theme.of(context).textTheme.headlineSmall,
+            ),
+          ),
         ),
         IconButton.outlined(
-          tooltip: context.l10n.addSeat,
-          onPressed: enabled && value < max ? () => onChanged(value + 1) : null,
+          tooltip: l10n.addSeat,
+          onPressed: canAdd ? () => onChanged(value + 1) : null,
           icon: const Icon(Icons.add),
         ),
       ],

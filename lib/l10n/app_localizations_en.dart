@@ -129,7 +129,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get invalidPhone => 'Enter a 10-digit Indian mobile number';
 
   @override
-  String get phoneUsedToBook => 'Phone number used to book';
+  String get phoneUsedToBook => 'The number you booked with';
 
   @override
   String get showMyBookings => 'Show my bookings';

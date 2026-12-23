@@ -299,7 +299,7 @@ abstract class AppLocalizations {
   /// No description provided for @phoneUsedToBook.
   ///
   /// In en, this message translates to:
-  /// **'Phone number used to book'**
+  /// **'The number you booked with'**
   String get phoneUsedToBook;
 
   /// No description provided for @showMyBookings.

@@ -67,7 +67,7 @@
   "enterPhone": "Enter a phone number",
   "invalidPhone": "Enter a 10-digit Indian mobile number",
 
-  "phoneUsedToBook": "Phone number used to book",
+  "phoneUsedToBook": "The number you booked with",
   "showMyBookings": "Show my bookings",
   "enterPhoneToSee": "Enter the phone number you booked with.",
   "loadingBookings": "Loading your bookings…",

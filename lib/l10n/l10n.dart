@@ -1,4 +1,5 @@
 import 'package:flutter/widgets.dart';
+import 'package:intl/intl.dart';
 
 import '../util/ist.dart';
 import 'app_localizations.dart';
@@ -17,6 +18,11 @@ extension L10nContext on BuildContext {
 
   /// A calendar date, e.g. `Wed 23 Dec` or `ബുധൻ 23 ഡിസം`.
   String day(DateTime date) => formatDay(date, _localeTag);
+
+  /// A calendar date spelled out for screen readers, e.g.
+  /// `Friday 25 December`.
+  String fullDay(DateTime date) =>
+      DateFormat('EEEE d MMMM', _localeTag).format(date);
 
   /// A bus's departure, e.g. `Wed 23 Dec, 10:00 AM IST`.
   String departure(DateTime instant) =>
