@@ -152,8 +152,12 @@ class MockShuttleApi implements ShuttleApi {
     final earlier = key == null ? null : _keyedBookings[key];
     if (earlier != null) {
       if (earlier.fingerprint != _fingerprint(request)) {
-        throw const ApiException(ApiErrorCode.idempotencyKeyReused,
-            'This request was already used for different booking details.');
+        // Only reached when an earlier try on this key was booked, so say so.
+        throw ApiException(
+            ApiErrorCode.idempotencyKeyReused,
+            'Your earlier booking on this bus went through as booking '
+            '${earlier.bookingId}, for different details. Tap Book again '
+            'only if you want another booking.');
       }
       return _bookings[earlier.bookingId]!;
     }

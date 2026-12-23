@@ -5,6 +5,7 @@ import 'package:tdb_shuttle_mobile/api/api_exception.dart';
 import 'package:tdb_shuttle_mobile/api/models.dart';
 import 'package:tdb_shuttle_mobile/api/shuttle_api.dart';
 import 'package:tdb_shuttle_mobile/state/booking_form_controller.dart';
+import 'package:tdb_shuttle_mobile/state/pending_booking_keys.dart';
 
 /// Records every booking request, and answers each one when the test says so.
 class RecordingApi implements ShuttleApi {
@@ -21,8 +22,8 @@ class RecordingApi implements ShuttleApi {
 
   void succeed(int call) => _replies[call].complete(_booking(requests[call]));
 
-  void fail(int call) =>
-      _replies[call].completeError(const ApiException.network());
+  void fail(int call, [ApiException error = const ApiException.network()]) =>
+      _replies[call].completeError(error);
 
   Booking _booking(BookingRequest r) => Booking(
     id: 'TDB0000${requests.indexOf(r) + 1}',
@@ -52,25 +53,27 @@ class RecordingApi implements ShuttleApi {
 
 void main() {
   late RecordingApi api;
+  late PendingBookingKeys keys;
   late BookingFormController controller;
   var keyCount = 0;
 
   setUp(() {
     api = RecordingApi();
     keyCount = 0;
-    controller = BookingFormController(
-      api: api,
-      newKey: () => 'key-${++keyCount}',
-    );
+    keys = PendingBookingKeys(newKey: () => 'key-${++keyCount}');
+    controller = BookingFormController(api: api, keys: keys);
   });
 
-  Future<Booking?> submit({String name = 'Ravi Kumar', int seats = 1}) =>
-      controller.submit(
-        tripId: 'trip-1',
-        name: name,
-        phone: '9876543210',
-        seats: seats,
-      );
+  Future<Booking?> submit({
+    String tripId = 'trip-1',
+    String name = 'Ravi Kumar',
+    int seats = 1,
+  }) => controller.submit(
+    tripId: tripId,
+    name: name,
+    phone: '9876543210',
+    seats: seats,
+  );
 
   test(
     'a second tap while the first request is in flight sends nothing',
@@ -139,7 +142,9 @@ void main() {
     expect(api.requests.map((r) => r.idempotencyKey), ['key-1', 'key-1']);
   });
 
-  test('changed details are a new booking with a new key', () async {
+  test('details changed after an error are sent under the same key', () async {
+    // If the first try was booked, the server must see these as the same
+    // attempt so it can refuse them instead of booking again.
     final first = submit(seats: 1);
     api.fail(0);
     await first;
@@ -147,6 +152,72 @@ void main() {
     final changed = submit(seats: 2);
     api.succeed(1);
     await changed;
+
+    expect(api.requests.map((r) => r.idempotencyKey), ['key-1', 'key-1']);
+  });
+
+  test('when the server says the earlier try was booked, the pilgrim is told '
+      'and booking again is a new attempt', () async {
+    final first = submit(seats: 1);
+    api.fail(0); // the reply was lost; the server booked it
+    await first;
+
+    final changed = submit(seats: 2);
+    api.fail(
+      1,
+      const ApiException(ApiErrorCode.idempotencyKeyReused, 'already booked'),
+    );
+    expect(await changed, isNull);
+    expect(
+      controller.error,
+      isA<ApiException>().having(
+        (e) => e.code,
+        'code',
+        ApiErrorCode.idempotencyKeyReused,
+      ),
+    );
+
+    final deliberate = submit(seats: 2);
+    api.succeed(2);
+    await deliberate;
+
+    expect(api.requests.map((r) => r.idempotencyKey), [
+      'key-1',
+      'key-1',
+      'key-2',
+    ]);
+  });
+
+  test(
+    'the key outlives the form, so reopening it resumes the attempt',
+    () async {
+      final first = submit();
+      api.fail(0);
+      await first;
+      controller.dispose(); // the pilgrim backs out
+
+      final reopened = BookingFormController(api: api, keys: keys);
+      final retry = reopened.submit(
+        tripId: 'trip-1',
+        name: 'Ravi Kumar',
+        phone: '9876543210',
+        seats: 1,
+      );
+      api.succeed(1);
+      await retry;
+
+      expect(api.requests.map((r) => r.idempotencyKey), ['key-1', 'key-1']);
+    },
+  );
+
+  test('each trip has its own attempt', () async {
+    final first = submit(tripId: 'trip-1');
+    api.fail(0);
+    await first;
+
+    final other = submit(tripId: 'trip-2');
+    api.succeed(1);
+    await other;
 
     expect(api.requests.map((r) => r.idempotencyKey), ['key-1', 'key-2']);
   });
