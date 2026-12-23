@@ -157,7 +157,8 @@ class MockShuttleApi implements ShuttleApi {
             ApiErrorCode.idempotencyKeyReused,
             'Your earlier booking on this bus went through as booking '
             '${earlier.bookingId}, for different details. Tap Book again '
-            'only if you want another booking.');
+            'only if you want another booking.',
+            bookingId: earlier.bookingId);
       }
       return _bookings[earlier.bookingId]!;
     }
@@ -184,7 +185,8 @@ class MockShuttleApi implements ShuttleApi {
     if (request.seats > trip.remaining) {
       final left = trip.remaining == 1 ? '1 seat is' : '${trip.remaining} seats are';
       throw ApiException(ApiErrorCode.notEnoughSeats,
-          'Only $left left on this bus. Choose fewer seats.');
+          'Only $left left on this bus. Choose fewer seats.',
+          seatsLeft: trip.remaining);
     }
 
     trip.remaining -= request.seats;

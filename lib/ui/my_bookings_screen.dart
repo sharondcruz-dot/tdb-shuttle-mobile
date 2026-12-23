@@ -3,13 +3,12 @@ import 'package:provider/provider.dart';
 
 import '../api/api_exception.dart';
 import '../api/models.dart';
+import '../l10n/l10n.dart';
 import '../state/load.dart';
 import '../state/my_bookings_controller.dart';
 import '../util/clock.dart';
-import '../util/ist.dart';
 import '../util/phone_input_formatter.dart';
 import '../util/validators.dart';
-import 'booking_form_screen.dart' show seatsLabel;
 import 'status_views.dart';
 
 /// A pilgrim enters their phone number and sees, and can cancel, their
@@ -51,8 +50,9 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
   Widget build(BuildContext context) {
     final controller = context.watch<MyBookingsController>();
     final now = context.read<Clock>().now();
+    final l10n = context.l10n;
     return Scaffold(
-      appBar: AppBar(title: const Text('My bookings')),
+      appBar: AppBar(title: Text(l10n.myBookings)),
       body: RefreshIndicator(
         onRefresh: controller.reload,
         child: ListView(
@@ -63,50 +63,51 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
               key: _formKey,
               child: TextFormField(
                 controller: _phone,
-                decoration: const InputDecoration(
-                  labelText: 'Phone number used to book',
+                decoration: InputDecoration(
+                  labelText: l10n.phoneUsedToBook,
                   prefixText: '+91 ',
-                  border: OutlineInputBorder(),
+                  border: const OutlineInputBorder(),
                 ),
                 keyboardType: TextInputType.phone,
                 textInputAction: TextInputAction.search,
                 inputFormatters: const [IndianMobileInputFormatter()],
                 autofillHints: const [AutofillHints.telephoneNumberNational],
-                validator: validatePhone,
+                validator: (value) => validatePhone(value, l10n),
                 onFieldSubmitted: (_) => _search(),
               ),
             ),
             const SizedBox(height: 8),
-            FilledButton(
-              onPressed: _search,
-              child: const Text('Show my bookings'),
-            ),
+            FilledButton(onPressed: _search, child: Text(l10n.showMyBookings)),
             const SizedBox(height: 8),
-            const Text('All times are Indian Standard Time (IST).'),
+            Text(l10n.timesInIst),
             const SizedBox(height: 8),
-            ..._results(controller, now),
+            ..._results(l10n, controller, now),
           ],
         ),
       ),
     );
   }
 
-  List<Widget> _results(MyBookingsController controller, DateTime now) {
+  List<Widget> _results(
+    AppLocalizations l10n,
+    MyBookingsController controller,
+    DateTime now,
+  ) {
     return switch (controller.bookings) {
-      null => const [
+      null => [
         MessageView(
           icon: Icons.confirmation_number_outlined,
-          message: 'Enter the phone number you booked with.',
+          message: l10n.enterPhoneToSee,
         ),
       ],
-      Loading() => const [LoadingView(message: 'Loading your bookings…')],
+      Loading() => [LoadingView(message: l10n.loadingBookings)],
       LoadFailed(:final error) => [
         MessageView.error(error: error, onRetry: controller.reload),
       ],
       Loaded(value: final list) when list.isEmpty => [
         MessageView(
           icon: Icons.event_busy,
-          message: 'No bookings for +91 ${controller.phone}.',
+          message: l10n.noBookings(controller.phone ?? ''),
         ),
       ],
       Loaded(value: final list) => [
@@ -125,23 +126,25 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
   }
 
   Future<void> _confirmAndCancel(Booking booking) async {
+    final l10n = context.l10n;
+    final body = l10n.cancelDialogBody(
+      booking.routeName,
+      context.departure(booking.departure),
+      l10n.seats(booking.seats),
+    );
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Cancel this booking?'),
-        content: Text(
-          '${booking.routeName}, ${_when(booking)}, '
-          '${seatsLabel(booking.seats)}. The seats will be released for '
-          'other pilgrims.',
-        ),
+        title: Text(l10n.cancelDialogTitle),
+        content: Text(body),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Keep booking'),
+            child: Text(l10n.keepBooking),
           ),
           FilledButton(
             onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Cancel booking'),
+            child: Text(l10n.cancelBooking),
           ),
         ],
       ),
@@ -149,10 +152,6 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
     if (confirmed == true) await _controller.cancel(booking);
   }
 }
-
-String _when(Booking booking) =>
-    '${formatDay(istDateOf(booking.departure))}, '
-    '${formatIstTime(booking.departure)} IST';
 
 /// One booking: where and when, seats, status, and the cancel action or the
 /// reason there isn't one.
@@ -177,13 +176,14 @@ class BookingCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final l10n = context.l10n;
     final cancelled = booking.status == BookingStatus.cancelled;
     final departed = booking.hasDeparted(now);
     final status = cancelled
-        ? 'Cancelled'
+        ? l10n.statusCancelled
         : departed
-        ? 'Departed'
-        : 'Booked';
+        ? l10n.departed
+        : l10n.statusBooked;
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -201,19 +201,18 @@ class BookingCard extends StatelessWidget {
                 Chip(label: Text(status)),
               ],
             ),
-            Text(_when(booking)),
-            Text('${seatsLabel(booking.seats)} · Booking ID ${booking.id}'),
+            Text(context.departure(booking.departure)),
+            Text(l10n.seatsAndBookingId(l10n.seats(booking.seats), booking.id)),
             if (cancelling)
-              const Padding(
-                padding: EdgeInsets.only(top: 8),
-                child: Text('Confirming the cancellation…'),
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(l10n.confirmingCancellation),
               ),
             if (!cancelled && departed)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
                 child: Text(
-                  'This bus left at ${formatIstTime(booking.departure)} IST, '
-                  "so this booking can't be cancelled.",
+                  l10n.cannotCancelDeparted(context.istTime(booking.departure)),
                 ),
               ),
             if (error case final error?)
@@ -223,7 +222,7 @@ class BookingCard extends StatelessWidget {
                 child: Semantics(
                   liveRegion: true,
                   child: Text(
-                    _cancelFailedMessage(error),
+                    _cancelFailedMessage(l10n, error),
                     style: TextStyle(color: theme.colorScheme.error),
                   ),
                 ),
@@ -233,7 +232,7 @@ class BookingCard extends StatelessWidget {
                 alignment: Alignment.centerRight,
                 child: OutlinedButton(
                   onPressed: onCancel,
-                  child: const Text('Cancel booking'),
+                  child: Text(l10n.cancelBooking),
                 ),
               ),
           ],
@@ -243,9 +242,8 @@ class BookingCard extends StatelessWidget {
   }
 }
 
-String _cancelFailedMessage(Object error) =>
+String _cancelFailedMessage(AppLocalizations l10n, Object error) =>
     error is ApiException && error.code == ApiErrorCode.network
     // The server may or may not have cancelled it; say only what we know.
-    ? "Couldn't confirm the cancellation, so this booking is still shown as "
-          'active. Check your connection and try again.'
-    : "Couldn't cancel. ${describeError(error)}";
+    ? l10n.cancelUnconfirmed
+    : l10n.cancelFailed(describeError(l10n, error));

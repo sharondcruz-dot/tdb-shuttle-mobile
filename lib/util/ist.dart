@@ -19,11 +19,13 @@ DateTime istToUtc(DateTime day, int hour, int minute) =>
     DateTime.utc(day.year, day.month, day.day, hour, minute).subtract(istOffset);
 
 /// Departure time in IST, for example `10:00 AM`, whatever the device zone.
-String formatIstTime(DateTime instant) =>
-    DateFormat('h:mm a').format(toIstWallClock(instant));
+/// [locale] picks the language, e.g. `ml`; null means the default locale.
+String formatIstTime(DateTime instant, [String? locale]) =>
+    DateFormat('h:mm a', locale).format(toIstWallClock(instant));
 
-/// A calendar date such as `Thu 24 Dec`.
-String formatDay(DateTime date) => DateFormat('EEE d MMM').format(date);
+/// A calendar date such as `Thu 24 Dec`, in [locale]'s day and month names.
+String formatDay(DateTime date, [String? locale]) =>
+    DateFormat('EEE d MMM', locale).format(date);
 
 bool isSameDay(DateTime a, DateTime b) =>
     a.year == b.year && a.month == b.month && a.day == b.day;

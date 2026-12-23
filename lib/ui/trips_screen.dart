@@ -5,6 +5,8 @@ import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:provider/provider.dart';
 
 import '../api/models.dart';
+import '../l10n/l10n.dart';
+import '../state/language.dart';
 import '../state/load.dart';
 import '../state/my_bookings_controller.dart';
 import '../state/trip_search_controller.dart';
@@ -21,6 +23,7 @@ class TripsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final search = context.watch<TripSearchController>();
+    final l10n = context.l10n;
     // While there is an earlier route or date to go back to, the system back
     // button returns to it instead of leaving the app.
     return PopScope(
@@ -30,10 +33,11 @@ class TripsScreen extends StatelessWidget {
       },
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('Pilgrim shuttle buses'),
+          title: Text(l10n.appTitle),
           actions: [
+            const _LanguageMenu(),
             IconButton(
-              tooltip: 'My bookings',
+              tooltip: l10n.myBookings,
               icon: const Icon(Icons.confirmation_number_outlined),
               onPressed: () => _openMyBookings(context, search),
             ),
@@ -46,13 +50,13 @@ class TripsScreen extends StatelessWidget {
             padding: const EdgeInsets.symmetric(vertical: 8),
             children: [
               if (search.notice case final notice?) _NoticeBanner(notice),
-              const _SectionTitle('Route'),
+              _SectionTitle(l10n.routeHeading),
               _RoutePicker(search: search),
-              const _SectionTitle('Date'),
+              _SectionTitle(l10n.dateHeading),
               _DatePicker(search: search),
-              const Padding(
-                padding: EdgeInsets.fromLTRB(16, 4, 16, 0),
-                child: Text('All times are Indian Standard Time (IST).'),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+                child: Text(l10n.timesInIst),
               ),
               const Divider(height: 24),
               ..._tripSection(context, search),
@@ -65,24 +69,25 @@ class TripsScreen extends StatelessWidget {
 
   List<Widget> _tripSection(BuildContext context, TripSearchController search) {
     final trips = search.trips;
+    final l10n = context.l10n;
     if (search.selectedRouteId == null || trips == null) {
-      return const [
+      return [
         MessageView(
           icon: Icons.directions_bus_outlined,
-          message: 'Choose a route to see the buses.',
+          message: l10n.chooseRoute,
         ),
       ];
     }
     final now = context.read<Clock>().now();
     return switch (trips) {
-      Loading() => const [LoadingView(message: 'Loading buses…')],
+      Loading() => [LoadingView(message: l10n.loadingBuses)],
       LoadFailed(:final error) => [
           MessageView.error(error: error, onRetry: search.loadTrips),
         ],
-      Loaded(value: final list) when list.isEmpty => const [
+      Loaded(value: final list) when list.isEmpty => [
           MessageView(
             icon: Icons.event_busy,
-            message: 'No buses on this date. Try another day.',
+            message: l10n.noBuses,
           ),
         ],
       Loaded(value: final list) => [
@@ -104,6 +109,7 @@ class TripsScreen extends StatelessWidget {
     final route = search.selectedRoute;
     if (route == null) return;
     final messenger = ScaffoldMessenger.of(context);
+    final l10n = context.l10n;
     final booking = await Navigator.of(context).push<Booking>(
       MaterialPageRoute(
         builder: (_) => BookingFormScreen(trip: trip, route: route),
@@ -116,10 +122,9 @@ class TripsScreen extends StatelessWidget {
     }
     search.applyBooking(booking);
     messenger.showSnackBar(SnackBar(
-      content: Text('Booked ${seatsLabel(booking.seats)}. '
-          'Booking ID ${booking.id}.'),
+      content: Text(l10n.bookedMessage(l10n.seats(booking.seats), booking.id)),
       action: SnackBarAction(
-        label: 'My bookings',
+        label: l10n.myBookings,
         onPressed: () => _openMyBookings(context, search, phone: booking.phone),
       ),
     ));
@@ -145,6 +150,34 @@ class TripsScreen extends StatelessWidget {
   }
 }
 
+/// English / Malayalam. Each language is named in itself, so a pilgrim who
+/// can't read the current one still finds their own.
+class _LanguageMenu extends StatelessWidget {
+  const _LanguageMenu();
+
+  static const _languages = [('en', 'English'), ('ml', 'മലയാളം')];
+
+  @override
+  Widget build(BuildContext context) {
+    final current = Localizations.localeOf(context).languageCode;
+    return PopupMenuButton<String>(
+      tooltip: context.l10n.language,
+      icon: const Icon(Icons.translate),
+      onSelected: (code) =>
+          context.read<LanguageController>().choose(Locale(code)),
+      itemBuilder: (context) => [
+        for (final (code, name) in _languages)
+          CheckedPopupMenuItem(
+            value: code,
+            checked: code == current,
+            // Read out by the screen reader in that language's voice.
+            child: Text(name, locale: Locale(code)),
+          ),
+      ],
+    );
+  }
+}
+
 /// Explains why the screen isn't showing exactly what a link asked for.
 class _NoticeBanner extends StatelessWidget {
   const _NoticeBanner(this.notice);
@@ -154,10 +187,8 @@ class _NoticeBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final message = switch (notice) {
-      SelectionNotice.routeNotFound =>
-        'That route is not available. Choose a route below.',
-      SelectionNotice.dateNotOnSale =>
-        "Buses for that date aren't on sale. Showing today's buses.",
+      SelectionNotice.routeNotFound => context.l10n.routeNotFound,
+      SelectionNotice.dateNotOnSale => context.l10n.dateNotOnSale,
     };
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
@@ -198,7 +229,7 @@ class _RoutePicker extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return switch (search.routes) {
-      Loading() => const LoadingView(message: 'Loading routes…'),
+      Loading() => LoadingView(message: context.l10n.loadingRoutes),
       LoadFailed(:final error) =>
         MessageView.error(error: error, onRetry: search.loadRoutes),
       Loaded(value: final routes) => Padding(
@@ -265,9 +296,9 @@ class _DatePickerState extends State<_DatePicker> {
               child: ChoiceChip(
                 key: isSameDay(date, selected) ? _selectedChip : null,
                 label: Text(switch (i) {
-                  0 => 'Today',
-                  1 => 'Tomorrow',
-                  _ => formatDay(date),
+                  0 => context.l10n.today,
+                  1 => context.l10n.tomorrow,
+                  _ => context.day(date),
                 }),
                 selected: isSameDay(date, selected),
                 onSelected: (_) => search.selectDate(date),
@@ -313,14 +344,15 @@ class TripTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final bookable = trip.isBookable(now);
+    final l10n = context.l10n;
     final status = trip.hasDeparted(now)
-        ? 'Departed'
+        ? l10n.departed
         : trip.isFull
-            ? 'Full'
-            : '${trip.remainingSeats} of ${trip.capacity} seats left';
+            ? l10n.full
+            : l10n.seatsLeft(trip.remainingSeats, trip.capacity);
     return ListTile(
       leading: const Icon(Icons.directions_bus),
-      title: Text(formatIstTime(trip.departure)),
+      title: Text(context.istTime(trip.departure)),
       subtitle: Text(status),
       trailing: bookable ? const Icon(Icons.chevron_right) : null,
       enabled: bookable,

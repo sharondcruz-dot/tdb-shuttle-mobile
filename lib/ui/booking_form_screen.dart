@@ -5,14 +5,13 @@ import 'package:provider/provider.dart';
 
 import '../api/models.dart';
 import '../api/shuttle_api.dart';
+import '../l10n/l10n.dart';
 import '../state/booking_form_controller.dart';
 import '../state/pending_booking_keys.dart';
-import '../util/ist.dart';
 import '../util/phone_input_formatter.dart';
 import '../util/validators.dart';
 import 'status_views.dart';
 
-String seatsLabel(int n) => n == 1 ? '1 seat' : '$n seats';
 
 /// Book seats on one trip. Pops with the confirmed [Booking].
 class BookingFormScreen extends StatefulWidget {
@@ -67,6 +66,7 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
     return ListenableBuilder(
       listenable: _controller,
       builder: (context, _) {
+        final l10n = context.l10n;
         final error = _controller.error;
         // Leaving while the booking is in flight would lose its result even
         // though the server may have taken the seats, so back is blocked
@@ -74,7 +74,7 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
         return PopScope(
           canPop: !_controller.isSubmitting,
           child: Scaffold(
-            appBar: AppBar(title: const Text('Book seats')),
+            appBar: AppBar(title: Text(l10n.bookSeatsTitle)),
             body: SafeArea(
               child: Form(
                 key: _formKey,
@@ -88,29 +88,29 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
                       // Locked while sending, so what is on screen is what
                       // was sent.
                       readOnly: _controller.isSubmitting,
-                      decoration: const InputDecoration(
-                        labelText: 'Pilgrim name',
-                        border: OutlineInputBorder(),
+                      decoration: InputDecoration(
+                        labelText: l10n.pilgrimName,
+                        border: const OutlineInputBorder(),
                       ),
                       textCapitalization: TextCapitalization.words,
                       textInputAction: TextInputAction.next,
                       maxLength: maxNameLength,
                       autofillHints: const [AutofillHints.name],
-                      validator: validateName,
+                      validator: (v) => validateName(v, l10n),
                     ),
                     const SizedBox(height: 8),
                     TextFormField(
                       controller: _phone,
                       readOnly: _controller.isSubmitting,
-                      decoration: const InputDecoration(
-                        labelText: 'Phone number',
+                      decoration: InputDecoration(
+                        labelText: l10n.phoneNumber,
                         prefixText: '+91 ',
-                        border: OutlineInputBorder(),
+                        border: const OutlineInputBorder(),
                       ),
                       keyboardType: TextInputType.phone,
                       inputFormatters: const [IndianMobileInputFormatter()],
                       autofillHints: const [AutofillHints.telephoneNumberNational],
-                      validator: validatePhone,
+                      validator: (v) => validatePhone(v, l10n),
                     ),
                     const SizedBox(height: 16),
                     _SeatStepper(
@@ -120,13 +120,13 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
                       onChanged: (v) => setState(() => _seats = v),
                     ),
                     Text(
-                      'Up to ${seatsLabel(_maxSeats)} on this bus.',
+                      l10n.upToSeats(l10n.seats(_maxSeats)),
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
                     if (error != null) ...[
                       const SizedBox(height: 16),
                       Text(
-                        describeError(error),
+                        describeError(l10n, error),
                         style: TextStyle(color: Theme.of(context).colorScheme.error),
                       ),
                     ],
@@ -141,12 +141,12 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
                               dimension: 20,
                               child: CircularProgressIndicator(strokeWidth: 2),
                             )
-                          : Text('Book ${seatsLabel(_seats)}'),
+                          : Text(l10n.bookButton(l10n.seats(_seats))),
                     ),
                     if (_controller.isSubmitting) ...[
                       const SizedBox(height: 8),
-                      const Text(
-                        'Sending your booking. Please stay on this screen.',
+                      Text(
+                        l10n.sendingBooking,
                         textAlign: TextAlign.center,
                       ),
                     ],
@@ -178,9 +178,8 @@ class _TripSummary extends StatelessWidget {
           children: [
             Text(route.name, style: text.titleMedium),
             const SizedBox(height: 4),
-            Text('${formatDay(istDateOf(trip.departure))}, '
-                '${formatIstTime(trip.departure)} IST'),
-            Text('${trip.remainingSeats} of ${trip.capacity} seats left'),
+            Text(context.departure(trip.departure)),
+            Text(context.l10n.seatsLeft(trip.remainingSeats, trip.capacity)),
           ],
         ),
       ),
@@ -207,10 +206,10 @@ class _SeatStepper extends StatelessWidget {
     return Row(
       children: [
         Expanded(
-          child: Text('Seats', style: Theme.of(context).textTheme.titleMedium),
+          child: Text(context.l10n.seatsHeading, style: Theme.of(context).textTheme.titleMedium),
         ),
         IconButton.outlined(
-          tooltip: 'Remove a seat',
+          tooltip: context.l10n.removeSeat,
           onPressed: enabled && value > 1 ? () => onChanged(value - 1) : null,
           icon: const Icon(Icons.remove),
         ),
@@ -219,7 +218,7 @@ class _SeatStepper extends StatelessWidget {
           child: Text('$value', style: Theme.of(context).textTheme.headlineSmall),
         ),
         IconButton.outlined(
-          tooltip: 'Add a seat',
+          tooltip: context.l10n.addSeat,
           onPressed: enabled && value < max ? () => onChanged(value + 1) : null,
           icon: const Icon(Icons.add),
         ),

@@ -5,7 +5,9 @@ import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
 import 'api/shuttle_api.dart';
+import 'l10n/l10n.dart';
 import 'navigation/router.dart';
+import 'state/language.dart';
 import 'state/my_bookings_controller.dart';
 import 'state/pending_booking_keys.dart';
 import 'state/selection_store.dart';
@@ -17,11 +19,15 @@ class ShuttleApp extends StatefulWidget {
     super.key,
     required this.api,
     required this.selectionStore,
+    this.languageStore,
     this.clock = const Clock(),
   });
 
   final ShuttleApi api;
   final SelectionStore selectionStore;
+
+  /// Where the chosen language is remembered; in memory only if null.
+  final LanguageStore? languageStore;
   final Clock clock;
 
   @override
@@ -53,11 +59,15 @@ class _ShuttleAppState extends State<ShuttleApp> {
     onCancelled: (_) => unawaited(_search.refreshTripsQuietly()),
   );
 
+  late final LanguageController _language = LanguageController(
+    widget.languageStore ?? MemoryLanguageStore(),
+  );
+
   @override
   void dispose() {
+    _language.dispose();
     _myBookings.dispose();
     _router.dispose();
-    _search.dispose();
     super.dispose();
   }
 
@@ -70,12 +80,21 @@ class _ShuttleAppState extends State<ShuttleApp> {
         ChangeNotifierProvider<TripSearchController>.value(value: _search),
         Provider<PendingBookingKeys>.value(value: _pendingBookingKeys),
         ChangeNotifierProvider<MyBookingsController>.value(value: _myBookings),
+        ChangeNotifierProvider<LanguageController>.value(value: _language),
       ],
-      child: MaterialApp.router(
-        title: 'TDB Shuttle',
-        debugShowCheckedModeBanner: false,
-        theme: ThemeData(colorSchemeSeed: Colors.deepOrange),
-        routerConfig: _router,
+      child: ListenableBuilder(
+        listenable: _language,
+        builder: (context, _) => MaterialApp.router(
+          title: 'TDB Shuttle',
+          debugShowCheckedModeBanner: false,
+          // The pilgrim's choice; until they make one, the device's language
+          // if it is English or Malayalam, otherwise English.
+          locale: _language.locale,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          theme: ThemeData(colorSchemeSeed: Colors.deepOrange),
+          routerConfig: _router,
+        ),
       ),
     );
   }
