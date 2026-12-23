@@ -6,6 +6,7 @@ import '../state/load.dart';
 import '../state/trip_search_controller.dart';
 import '../util/clock.dart';
 import '../util/ist.dart';
+import 'booking_form_screen.dart';
 import 'status_views.dart';
 
 /// Pick a route and a date, then see that day's buses.
@@ -62,9 +63,35 @@ class TripsScreen extends StatelessWidget {
           ),
         ],
       Loaded(value: final list) => [
-          for (final trip in list) TripTile(trip: trip, now: now),
+          for (final trip in list)
+            TripTile(
+              trip: trip,
+              now: now,
+              onTap: () => _openBooking(context, search, trip),
+            ),
         ],
     };
+  }
+
+  Future<void> _openBooking(
+    BuildContext context,
+    TripSearchController search,
+    Trip trip,
+  ) async {
+    final route = search.selectedRoute;
+    if (route == null) return;
+    final messenger = ScaffoldMessenger.of(context);
+    final booking = await Navigator.of(context).push<Booking>(
+      MaterialPageRoute(
+        builder: (_) => BookingFormScreen(trip: trip, route: route),
+      ),
+    );
+    if (booking == null) return;
+    search.applyBooking(booking);
+    messenger.showSnackBar(SnackBar(
+      content: Text('Booked ${seatsLabel(booking.seats)}. '
+          'Booking ID ${booking.id}.'),
+    ));
   }
 }
 
