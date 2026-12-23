@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
 import 'api/shuttle_api.dart';
 import 'navigation/router.dart';
+import 'state/my_bookings_controller.dart';
 import 'state/pending_booking_keys.dart';
 import 'state/selection_store.dart';
 import 'state/trip_search_controller.dart';
@@ -39,8 +42,20 @@ class _ShuttleAppState extends State<ShuttleApp> {
   // coming back carries on the same booking attempt.
   final _pendingBookingKeys = PendingBookingKeys();
 
+  // Outlives the My bookings screen, so a cancellation still sending when
+  // the pilgrim leaves shows its outcome when they come back.
+  late final MyBookingsController _myBookings = MyBookingsController(
+    api: widget.api,
+    clock: widget.clock,
+    // Fetches the seat counts rather than adding the seats back here: the
+    // list on screen may already include this cancellation, and the server
+    // also confirms a booking that was already cancelled.
+    onCancelled: (_) => unawaited(_search.refreshTripsQuietly()),
+  );
+
   @override
   void dispose() {
+    _myBookings.dispose();
     _router.dispose();
     _search.dispose();
     super.dispose();
@@ -54,6 +69,7 @@ class _ShuttleAppState extends State<ShuttleApp> {
         Provider<Clock>.value(value: widget.clock),
         ChangeNotifierProvider<TripSearchController>.value(value: _search),
         Provider<PendingBookingKeys>.value(value: _pendingBookingKeys),
+        ChangeNotifierProvider<MyBookingsController>.value(value: _myBookings),
       ],
       child: MaterialApp.router(
         title: 'TDB Shuttle',

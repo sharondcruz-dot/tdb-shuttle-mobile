@@ -65,6 +65,6 @@ Each problem is delivered as its own branch and pull request.
 |---|---|
 | P1 – Trip list and booking form | [#1](https://github.com/sharondcruz-dot/tdb-shuttle-mobile/pull/1) |
 | P2 – Deep links and state restoration | [#2](https://github.com/sharondcruz-dot/tdb-shuttle-mobile/pull/2) |
-| P3 – Safe submit | _to be added_ |
+| P3 – Safe submit | [#3](https://github.com/sharondcruz-dot/tdb-shuttle-mobile/pull/3), review fix in [#4](https://github.com/sharondcruz-dot/tdb-shuttle-mobile/pull/4) |
 | P4 – My bookings and cancellation | _to be added_ |
 | P5 – Accessibility and Malayalam | _to be added_ |
