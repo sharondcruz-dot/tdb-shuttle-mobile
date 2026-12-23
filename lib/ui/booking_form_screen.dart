@@ -1,0 +1,217 @@
+import 'dart:math';
+
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../api/models.dart';
+import '../api/shuttle_api.dart';
+import '../state/booking_form_controller.dart';
+import '../util/ist.dart';
+import '../util/phone_input_formatter.dart';
+import '../util/validators.dart';
+import 'status_views.dart';
+
+String seatsLabel(int n) => n == 1 ? '1 seat' : '$n seats';
+
+/// Book seats on one trip. Pops with the confirmed [Booking].
+class BookingFormScreen extends StatefulWidget {
+  const BookingFormScreen({super.key, required this.trip, required this.route});
+
+  final Trip trip;
+  final ShuttleRoute route;
+
+  @override
+  State<BookingFormScreen> createState() => _BookingFormScreenState();
+}
+
+class _BookingFormScreenState extends State<BookingFormScreen> {
+  final _formKey = GlobalKey<FormState>();
+  final _name = TextEditingController();
+  final _phone = TextEditingController();
+  late final BookingFormController _controller;
+  int _seats = 1;
+
+  int get _maxSeats => min(widget.trip.remainingSeats, maxSeatsPerBooking);
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = BookingFormController(api: context.read<ShuttleApi>());
+  }
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _phone.dispose();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (!_formKey.currentState!.validate()) return;
+    final booking = await _controller.submit(BookingRequest(
+      tripId: widget.trip.id,
+      name: _name.text.trim(),
+      phone: _phone.text.trim(),
+      seats: _seats,
+    ));
+    if (booking != null && mounted) Navigator.of(context).pop(booking);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: _controller,
+      builder: (context, _) {
+        final error = _controller.error;
+        // Leaving while the booking is in flight would lose its result even
+        // though the server may have taken the seats, so back is blocked
+        // until the reply arrives (at most a few seconds).
+        return PopScope(
+          canPop: !_controller.isSubmitting,
+          child: Scaffold(
+            appBar: AppBar(title: const Text('Book seats')),
+            body: SafeArea(
+              child: Form(
+                key: _formKey,
+                child: ListView(
+                  padding: const EdgeInsets.all(16),
+                  children: [
+                    _TripSummary(trip: widget.trip, route: widget.route),
+                    const SizedBox(height: 16),
+                    TextFormField(
+                      controller: _name,
+                      decoration: const InputDecoration(
+                        labelText: 'Pilgrim name',
+                        border: OutlineInputBorder(),
+                      ),
+                      textCapitalization: TextCapitalization.words,
+                      textInputAction: TextInputAction.next,
+                      maxLength: maxNameLength,
+                      autofillHints: const [AutofillHints.name],
+                      validator: validateName,
+                    ),
+                    const SizedBox(height: 8),
+                    TextFormField(
+                      controller: _phone,
+                      decoration: const InputDecoration(
+                        labelText: 'Phone number',
+                        prefixText: '+91 ',
+                        border: OutlineInputBorder(),
+                      ),
+                      keyboardType: TextInputType.phone,
+                      inputFormatters: const [IndianMobileInputFormatter()],
+                      autofillHints: const [AutofillHints.telephoneNumberNational],
+                      validator: validatePhone,
+                    ),
+                    const SizedBox(height: 16),
+                    _SeatStepper(
+                      value: _seats,
+                      max: _maxSeats,
+                      onChanged: (v) => setState(() => _seats = v),
+                    ),
+                    Text(
+                      'Up to ${seatsLabel(_maxSeats)} on this bus.',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                    if (error != null) ...[
+                      const SizedBox(height: 16),
+                      Text(
+                        describeError(error),
+                        style: TextStyle(color: Theme.of(context).colorScheme.error),
+                      ),
+                    ],
+                    const SizedBox(height: 24),
+                    // Known gap, fixed in P3: the button stays tappable while
+                    // a request is in flight, so a double tap books twice.
+                    FilledButton(
+                      onPressed: _submit,
+                      child: _controller.isSubmitting
+                          ? const SizedBox.square(
+                              dimension: 20,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : Text('Book ${seatsLabel(_seats)}'),
+                    ),
+                    if (_controller.isSubmitting) ...[
+                      const SizedBox(height: 8),
+                      const Text(
+                        'Sending your booking. Please stay on this screen.',
+                        textAlign: TextAlign.center,
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _TripSummary extends StatelessWidget {
+  const _TripSummary({required this.trip, required this.route});
+
+  final Trip trip;
+  final ShuttleRoute route;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(route.name, style: text.titleMedium),
+            const SizedBox(height: 4),
+            Text('${formatDay(istDateOf(trip.departure))}, '
+                '${formatIstTime(trip.departure)} IST'),
+            Text('${trip.remainingSeats} of ${trip.capacity} seats left'),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Seat count that cannot go below 1 or above [max].
+class _SeatStepper extends StatelessWidget {
+  const _SeatStepper({
+    required this.value,
+    required this.max,
+    required this.onChanged,
+  });
+
+  final int value;
+  final int max;
+  final ValueChanged<int> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Expanded(
+          child: Text('Seats', style: Theme.of(context).textTheme.titleMedium),
+        ),
+        IconButton.outlined(
+          tooltip: 'Remove a seat',
+          onPressed: value > 1 ? () => onChanged(value - 1) : null,
+          icon: const Icon(Icons.remove),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Text('$value', style: Theme.of(context).textTheme.headlineSmall),
+        ),
+        IconButton.outlined(
+          tooltip: 'Add a seat',
+          onPressed: value < max ? () => onChanged(value + 1) : null,
+          icon: const Icon(Icons.add),
+        ),
+      ],
+    );
+  }
+}
