@@ -81,12 +81,15 @@ class TripSearchController extends ChangeNotifier {
   bool _isOnSale(DateTime date) =>
       availableDates.any((d) => isSameDay(d, date));
 
-  /// Loads the routes and, if a route was restored, its trips, in parallel.
-  Future<void> start() => Future.wait([loadRoutes(), loadTrips()]);
+  /// Loads the routes, then the trips for a restored or linked route.
+  Future<void> start() => loadRoutes();
 
+  /// Trips are only requested once the routes are known (see [loadTrips]),
+  /// so this also loads the trips for the selected route when it succeeds.
   Future<void> loadRoutes() async {
     final request = ++_routesRequest;
     _routes = const Loading();
+    if (selectedRouteId != null) _trips = const Loading();
     notifyListeners();
     try {
       final routes = await _api.getRoutes();
@@ -96,8 +99,10 @@ class TripSearchController extends ChangeNotifier {
     } on Exception catch (e) {
       if (request != _routesRequest) return;
       _routes = LoadFailed(e);
+      _trips = null; // The routes error, with its Retry, says it all.
     }
     notifyListeners();
+    if (_routes is Loaded) await loadTrips();
   }
 
   void selectRoute(String routeId) => _moveTo(_selection.withRoute(routeId));
@@ -214,6 +219,14 @@ class TripSearchController extends ChangeNotifier {
     final date = selectedDate;
     if (routeId == null) return;
     final request = ++_tripsRequest;
+    if (_routes is! Loaded) {
+      // Wait for the routes, so a linked route the server doesn't know gets
+      // the "not available" notice rather than a failed trips call with a
+      // Retry that can't help. loadRoutes loads the trips when it succeeds.
+      _trips = _routes is Loading ? const Loading() : null;
+      notifyListeners();
+      return;
+    }
     _trips = const Loading();
     notifyListeners();
     try {

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tdb_shuttle_mobile/api/api_exception.dart';
 import 'package:tdb_shuttle_mobile/api/mock_shuttle_api.dart';
 import 'package:tdb_shuttle_mobile/api/models.dart';
 import 'package:tdb_shuttle_mobile/app.dart';
@@ -129,6 +130,31 @@ void main() {
     expect(find.text('Choose a route to see the buses.'), findsOneWidget);
   });
 
+  testWidgets('an unknown route linked while routes fail to load gets the '
+      'notice once they load, not a dead-end error', (tester) async {
+    // As seen on the emulator: the routes call failed but trips calls work.
+    final api = RoutesDownApi();
+    await pumpApp(tester, api: api);
+
+    await openLinkWhileRunning(
+      tester,
+      'tdbshuttle://trips?route=XYZ-PMB&date=2026-12-27',
+    );
+    expect(find.text('Unknown route.'), findsNothing);
+    expect(find.text('Retry'), findsOneWidget); // only the routes one
+
+    api.routesDown = false;
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('That route is not available. Choose a route below.'),
+      findsOneWidget,
+    );
+    expect(find.text('Choose a route to see the buses.'), findsOneWidget);
+    expect(isChipSelected(tester, 'Sun 27 Dec'), isTrue);
+  });
+
   testWidgets('system back steps back through route and date choices', (
     tester,
   ) async {
@@ -236,5 +262,24 @@ class SlowFirstReplyApi extends MockShuttleApi {
     final trips = await super.getTrips(routeId, date);
     repliesSent++;
     return trips;
+  }
+}
+
+/// getRoutes fails while [routesDown] is true; everything else works.
+class RoutesDownApi extends MockShuttleApi {
+  RoutesDownApi()
+    : super(
+        failureRate: 0,
+        minDelay: Duration.zero,
+        maxDelay: Duration.zero,
+        clock: clock,
+      );
+
+  bool routesDown = true;
+
+  @override
+  Future<List<ShuttleRoute>> getRoutes() async {
+    if (routesDown) throw const ApiException.network();
+    return super.getRoutes();
   }
 }
