@@ -5,6 +5,7 @@ enum ApiErrorCode {
   tripDeparted,
   tripFull,
   notEnoughSeats,
+  idempotencyKeyReused,
 }
 
 /// Every failure from the API. [message] is safe to show to the pilgrim.

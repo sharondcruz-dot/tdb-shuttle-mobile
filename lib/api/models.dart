@@ -47,12 +47,19 @@ class BookingRequest {
     required this.name,
     required this.phone,
     required this.seats,
+    this.idempotencyKey,
   });
 
   final String tripId;
   final String name;
   final String phone;
   final int seats;
+
+  /// Identifies one booking attempt. The server books a given key once and
+  /// answers any repeat of it with the same booking, so the app can retry
+  /// after an error without risking a second booking. Null for callers that
+  /// don't retry.
+  final String? idempotencyKey;
 }
 
 enum BookingStatus { confirmed, cancelled }
