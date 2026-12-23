@@ -40,4 +40,13 @@ void main() {
 
     expect((await PrefsSelectionStore.open()).read(), selection);
   });
+
+  test('storage that cannot be read falls back to memory', () async {
+    final store = await openSelectionStore(
+      open: () async => throw Exception('preferences unavailable'),
+    );
+
+    expect(store, isA<MemorySelectionStore>());
+    expect(store.read(), isNull);
+  });
 }

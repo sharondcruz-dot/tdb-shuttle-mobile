@@ -8,6 +8,6 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   // Read the saved route and date before the first frame, so a reopened app
   // shows them at once instead of flashing the empty screen.
-  final selectionStore = await PrefsSelectionStore.open();
+  final selectionStore = await openSelectionStore();
   runApp(ShuttleApp(api: MockShuttleApi(), selectionStore: selectionStore));
 }

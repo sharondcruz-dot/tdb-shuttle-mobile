@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../util/ist.dart';
@@ -51,7 +52,22 @@ class PrefsSelectionStore implements SelectionStore {
   }
 }
 
-/// [SelectionStore] that forgets everything when the app closes. For tests.
+/// Opens the device storage, or a [MemorySelectionStore] if it can't be read,
+/// so a storage problem costs the restored selection rather than stopping the
+/// app at the splash screen.
+Future<SelectionStore> openSelectionStore({
+  Future<SelectionStore> Function() open = PrefsSelectionStore.open,
+}) async {
+  try {
+    return await open();
+  } on Exception catch (e) {
+    debugPrint('Could not read the saved route and date: $e');
+    return MemorySelectionStore();
+  }
+}
+
+/// [SelectionStore] that forgets everything when the app closes. Used in
+/// tests, and when the device storage can't be read.
 class MemorySelectionStore implements SelectionStore {
   MemorySelectionStore([this.saved]);
 

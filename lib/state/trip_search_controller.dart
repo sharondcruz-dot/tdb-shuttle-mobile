@@ -177,13 +177,23 @@ class TripSearchController extends ChangeNotifier {
   void _apply(TripSelection selection, {SelectionNotice? notice}) {
     _selection = selection;
     _notice = notice;
-    unawaited(_store.write(selection));
+    unawaited(_save(selection));
     if (selection.routeId == null) {
       _tripsRequest++; // Drop any reply still on its way.
       _trips = null;
       notifyListeners();
     } else {
       loadTrips();
+    }
+  }
+
+  /// Saving is a convenience for the next launch: if the device storage
+  /// fails, the app carries on with the selection in memory.
+  Future<void> _save(TripSelection selection) async {
+    try {
+      await _store.write(selection);
+    } on Exception catch (e) {
+      debugPrint('Could not save the selected route and date: $e');
     }
   }
 
@@ -196,7 +206,7 @@ class TripSearchController extends ChangeNotifier {
     _notice = SelectionNotice.routeNotFound;
     _tripsRequest++;
     _trips = null;
-    unawaited(_store.write(_selection));
+    unawaited(_save(_selection));
   }
 
   Future<void> loadTrips() async {

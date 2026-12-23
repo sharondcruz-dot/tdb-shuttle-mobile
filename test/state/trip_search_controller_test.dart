@@ -343,6 +343,21 @@ void main() {
       expect(search.canGoBack, isFalse);
     });
 
+    test('a failed save is ignored and the selection still changes', () async {
+      final search = TripSearchController(
+        api: instantApi(),
+        clock: clock,
+        store: FailingSelectionStore(),
+      );
+      await search.loadRoutes();
+
+      search.selectRoute('NLK-PMB');
+      await pumpEventQueue(); // an unhandled save error would fail the test
+
+      expect(search.selectedRouteId, 'NLK-PMB');
+      expect(shownTrips(search).first.routeId, 'NLK-PMB');
+    });
+
     test('a saved date that is no longer on sale falls back to today', () {
       final search = TripSearchController(
         api: instantApi(),
@@ -433,4 +448,14 @@ void main() {
       expect(search.notice, isNull);
     });
   });
+}
+
+/// Storage that can't be written, as when the device is out of space.
+class FailingSelectionStore implements SelectionStore {
+  @override
+  TripSelection? read() => null;
+
+  @override
+  Future<void> write(TripSelection selection) async =>
+      throw Exception('disk full');
 }
