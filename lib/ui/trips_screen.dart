@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -86,7 +88,11 @@ class TripsScreen extends StatelessWidget {
         builder: (_) => BookingFormScreen(trip: trip, route: route),
       ),
     );
-    if (booking == null) return;
+    if (booking == null) {
+      // No booking: the attempt may have failed because seats changed.
+      unawaited(search.refreshTripsQuietly());
+      return;
+    }
     search.applyBooking(booking);
     messenger.showSnackBar(SnackBar(
       content: Text('Booked ${seatsLabel(booking.seats)}. '

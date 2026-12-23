@@ -79,6 +79,26 @@ class TripSearchController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Reloads the trips in the background, without a spinner. Seats may have
+  /// been sold at the counters while the pilgrim was on the booking form.
+  /// If the call fails, the current list stays on screen.
+  Future<void> refreshTripsQuietly() async {
+    final routeId = _selectedRouteId;
+    final date = _selectedDate;
+    if (routeId == null || _trips is! Loaded) return;
+    try {
+      final trips = await _api.getTrips(routeId, date);
+      // Ignore the reply if the pilgrim picked something else meanwhile.
+      if (routeId != _selectedRouteId || !isSameDay(date, _selectedDate)) {
+        return;
+      }
+      _trips = Loaded(trips);
+      notifyListeners();
+    } on Exception {
+      // Keep showing the current list; pull to refresh can try again.
+    }
+  }
+
   /// Pull-to-refresh: retry whatever is missing.
   Future<void> refresh() =>
       _routes is Loaded ? loadTrips() : loadRoutes();

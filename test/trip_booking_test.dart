@@ -143,6 +143,35 @@ void main() {
     expect(find.text('Ravi Kumar'), findsOneWidget);
   });
 
+  testWidgets('back is blocked while a booking is in flight, so it is not lost',
+      (tester) async {
+    final api = MockShuttleApi(
+      failureRate: 0,
+      minDelay: const Duration(seconds: 1),
+      maxDelay: const Duration(seconds: 1),
+      clock: clock,
+    );
+    await pumpApp(tester, api);
+    await openTrip(tester, '10:00 AM');
+    await tester.enterText(
+        find.widgetWithText(TextFormField, 'Pilgrim name'), 'Ravi Kumar');
+    await tester.enterText(
+        find.widgetWithText(TextFormField, 'Phone number'), '9876543210');
+
+    await tester.tap(find.text('Book 1 seat'));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('Sending your booking. Please stay on this screen.'),
+        findsOneWidget);
+
+    await tester.pageBack();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('Book seats'), findsOneWidget); // still on the form
+
+    await tester.pumpAndSettle(); // the reply arrives
+    expect(find.text('Pilgrim shuttle buses'), findsOneWidget);
+    expect(find.text('9 of 40 seats left'), findsOneWidget);
+  });
+
   testWidgets('a date with no buses says so', (tester) async {
     await pumpApp(tester, instantApi());
     await tapAndSettle(tester, find.text('Pathanamthitta – Pamba'));

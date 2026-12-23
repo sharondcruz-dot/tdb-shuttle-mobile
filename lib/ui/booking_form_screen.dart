@@ -1,13 +1,13 @@
 import 'dart:math';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../api/models.dart';
 import '../api/shuttle_api.dart';
 import '../state/booking_form_controller.dart';
 import '../util/ist.dart';
+import '../util/phone_input_formatter.dart';
 import '../util/validators.dart';
 import 'status_views.dart';
 
@@ -64,74 +64,84 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
       listenable: _controller,
       builder: (context, _) {
         final error = _controller.error;
-        return Scaffold(
-          appBar: AppBar(title: const Text('Book seats')),
-          body: SafeArea(
-            child: Form(
-              key: _formKey,
-              child: ListView(
-                padding: const EdgeInsets.all(16),
-                children: [
-                  _TripSummary(trip: widget.trip, route: widget.route),
-                  const SizedBox(height: 16),
-                  TextFormField(
-                    controller: _name,
-                    decoration: const InputDecoration(
-                      labelText: 'Pilgrim name',
-                      border: OutlineInputBorder(),
-                    ),
-                    textCapitalization: TextCapitalization.words,
-                    textInputAction: TextInputAction.next,
-                    maxLength: maxNameLength,
-                    autofillHints: const [AutofillHints.name],
-                    validator: validateName,
-                  ),
-                  const SizedBox(height: 8),
-                  TextFormField(
-                    controller: _phone,
-                    decoration: const InputDecoration(
-                      labelText: 'Phone number',
-                      prefixText: '+91 ',
-                      border: OutlineInputBorder(),
-                    ),
-                    keyboardType: TextInputType.phone,
-                    inputFormatters: [
-                      FilteringTextInputFormatter.digitsOnly,
-                      LengthLimitingTextInputFormatter(10),
-                    ],
-                    autofillHints: const [AutofillHints.telephoneNumberNational],
-                    validator: validatePhone,
-                  ),
-                  const SizedBox(height: 16),
-                  _SeatStepper(
-                    value: _seats,
-                    max: _maxSeats,
-                    onChanged: (v) => setState(() => _seats = v),
-                  ),
-                  Text(
-                    'Up to ${seatsLabel(_maxSeats)} on this bus.',
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                  if (error != null) ...[
+        // Leaving while the booking is in flight would lose its result even
+        // though the server may have taken the seats, so back is blocked
+        // until the reply arrives (at most a few seconds).
+        return PopScope(
+          canPop: !_controller.isSubmitting,
+          child: Scaffold(
+            appBar: AppBar(title: const Text('Book seats')),
+            body: SafeArea(
+              child: Form(
+                key: _formKey,
+                child: ListView(
+                  padding: const EdgeInsets.all(16),
+                  children: [
+                    _TripSummary(trip: widget.trip, route: widget.route),
                     const SizedBox(height: 16),
-                    Text(
-                      describeError(error),
-                      style: TextStyle(color: Theme.of(context).colorScheme.error),
+                    TextFormField(
+                      controller: _name,
+                      decoration: const InputDecoration(
+                        labelText: 'Pilgrim name',
+                        border: OutlineInputBorder(),
+                      ),
+                      textCapitalization: TextCapitalization.words,
+                      textInputAction: TextInputAction.next,
+                      maxLength: maxNameLength,
+                      autofillHints: const [AutofillHints.name],
+                      validator: validateName,
                     ),
+                    const SizedBox(height: 8),
+                    TextFormField(
+                      controller: _phone,
+                      decoration: const InputDecoration(
+                        labelText: 'Phone number',
+                        prefixText: '+91 ',
+                        border: OutlineInputBorder(),
+                      ),
+                      keyboardType: TextInputType.phone,
+                      inputFormatters: const [IndianMobileInputFormatter()],
+                      autofillHints: const [AutofillHints.telephoneNumberNational],
+                      validator: validatePhone,
+                    ),
+                    const SizedBox(height: 16),
+                    _SeatStepper(
+                      value: _seats,
+                      max: _maxSeats,
+                      onChanged: (v) => setState(() => _seats = v),
+                    ),
+                    Text(
+                      'Up to ${seatsLabel(_maxSeats)} on this bus.',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                    if (error != null) ...[
+                      const SizedBox(height: 16),
+                      Text(
+                        describeError(error),
+                        style: TextStyle(color: Theme.of(context).colorScheme.error),
+                      ),
+                    ],
+                    const SizedBox(height: 24),
+                    // Known gap, fixed in P3: the button stays tappable while
+                    // a request is in flight, so a double tap books twice.
+                    FilledButton(
+                      onPressed: _submit,
+                      child: _controller.isSubmitting
+                          ? const SizedBox.square(
+                              dimension: 20,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : Text('Book ${seatsLabel(_seats)}'),
+                    ),
+                    if (_controller.isSubmitting) ...[
+                      const SizedBox(height: 8),
+                      const Text(
+                        'Sending your booking. Please stay on this screen.',
+                        textAlign: TextAlign.center,
+                      ),
+                    ],
                   ],
-                  const SizedBox(height: 24),
-                  // Known gap, fixed in P3: the button stays tappable while
-                  // a request is in flight, so a double tap books twice.
-                  FilledButton(
-                    onPressed: _submit,
-                    child: _controller.isSubmitting
-                        ? const SizedBox.square(
-                            dimension: 20,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : Text('Book ${seatsLabel(_seats)}'),
-                  ),
-                ],
+                ),
               ),
             ),
           ),

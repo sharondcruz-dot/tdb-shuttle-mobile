@@ -127,8 +127,9 @@ class MockShuttleApi implements ShuttleApi {
       throw const ApiException(ApiErrorCode.tripFull, 'This bus is full.');
     }
     if (request.seats > trip.remaining) {
+      final left = trip.remaining == 1 ? '1 seat is' : '${trip.remaining} seats are';
       throw ApiException(ApiErrorCode.notEnoughSeats,
-          'Only ${trip.remaining} seats are left on this bus.');
+          'Only $left left on this bus. Choose fewer seats.');
     }
 
     trip.remaining -= request.seats;
