@@ -263,13 +263,21 @@ class TripSearchController extends ChangeNotifier {
   Future<void> refresh() => _routes is Loaded ? loadTrips() : loadRoutes();
 
   /// Shows a confirmed booking's seats as taken without another request.
-  void applyBooking(Booking booking) {
+  void applyBooking(Booking booking) =>
+      _changeSeats(booking.tripId, -booking.seats);
+
+  /// Gives a cancelled booking's seats back in the list on screen, so the
+  /// count is right even if the next refresh fails.
+  void applyCancellation(Booking booking) =>
+      _changeSeats(booking.tripId, booking.seats);
+
+  void _changeSeats(String tripId, int change) {
     final current = _trips;
     if (current is! Loaded<List<Trip>>) return;
     _trips = Loaded([
       for (final trip in current.value)
-        trip.id == booking.tripId
-            ? trip.copyWith(remainingSeats: trip.remainingSeats - booking.seats)
+        trip.id == tripId
+            ? trip.copyWith(remainingSeats: trip.remainingSeats + change)
             : trip,
     ]);
     notifyListeners();

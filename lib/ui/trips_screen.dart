@@ -6,10 +6,12 @@ import 'package:provider/provider.dart';
 
 import '../api/models.dart';
 import '../state/load.dart';
+import '../state/my_bookings_controller.dart';
 import '../state/trip_search_controller.dart';
 import '../util/clock.dart';
 import '../util/ist.dart';
 import 'booking_form_screen.dart';
+import 'my_bookings_screen.dart';
 import 'status_views.dart';
 
 /// Pick a route and a date, then see that day's buses.
@@ -27,7 +29,16 @@ class TripsScreen extends StatelessWidget {
         if (!didPop) search.goBack();
       },
       child: Scaffold(
-        appBar: AppBar(title: const Text('Pilgrim shuttle buses')),
+        appBar: AppBar(
+          title: const Text('Pilgrim shuttle buses'),
+          actions: [
+            IconButton(
+              tooltip: 'My bookings',
+              icon: const Icon(Icons.confirmation_number_outlined),
+              onPressed: () => _openMyBookings(context, search),
+            ),
+          ],
+        ),
         body: RefreshIndicator(
           onRefresh: search.refresh,
           child: ListView(
@@ -93,6 +104,7 @@ class TripsScreen extends StatelessWidget {
     final route = search.selectedRoute;
     if (route == null) return;
     final messenger = ScaffoldMessenger.of(context);
+    final myBookings = context.read<MyBookingsController>();
     final booking = await Navigator.of(context).push<Booking>(
       MaterialPageRoute(
         builder: (_) => BookingFormScreen(trip: trip, route: route),
@@ -107,7 +119,25 @@ class TripsScreen extends StatelessWidget {
     messenger.showSnackBar(SnackBar(
       content: Text('Booked ${seatsLabel(booking.seats)}. '
           'Booking ID ${booking.id}.'),
+      action: SnackBarAction(
+        label: 'My bookings',
+        onPressed: () {
+          myBookings.load(booking.phone);
+          _openMyBookings(context, search);
+        },
+      ),
     ));
+  }
+
+  /// Seats released by cancelling show up in the trip list on the way back.
+  Future<void> _openMyBookings(
+    BuildContext context,
+    TripSearchController search,
+  ) async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(builder: (_) => const MyBookingsScreen()),
+    );
+    unawaited(search.refreshTripsQuietly());
   }
 }
 
