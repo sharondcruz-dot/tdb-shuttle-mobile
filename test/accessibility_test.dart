@@ -1,10 +1,14 @@
+import 'dart:ui' show LocaleStringAttribute;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tdb_shuttle_mobile/api/mock_shuttle_api.dart';
 import 'package:tdb_shuttle_mobile/api/models.dart';
 import 'package:tdb_shuttle_mobile/app.dart';
 import 'package:tdb_shuttle_mobile/state/language.dart';
 import 'package:tdb_shuttle_mobile/state/selection_store.dart';
+import 'package:tdb_shuttle_mobile/ui/trips_screen.dart';
 import 'package:tdb_shuttle_mobile/util/clock.dart';
 
 // 23 Dec 2026, 09:00 IST. The 10:00 AM Nilakkal bus has 10 of 40 seats left.
@@ -66,41 +70,133 @@ Future<void> typeInto(WidgetTester tester, String label, String text) async {
 
 String? focusedTrip() => FocusManager.instance.primaryFocus?.debugLabel;
 
+/// The semantics nodes the app asked the screen reader to move its focus
+/// to, in order.
+List<int> screenReaderFocusRequests(WidgetTester tester) {
+  final nodeIds = <int>[];
+  tester.binding.defaultBinaryMessenger.setMockDecodedMessageHandler<dynamic>(
+    SystemChannels.accessibility,
+    (message) async {
+      final event = message as Map<Object?, Object?>;
+      if (event['type'] == 'focus') nodeIds.add(event['nodeId']! as int);
+      return null;
+    },
+  );
+  addTearDown(
+    () => tester.binding.defaultBinaryMessenger
+        .setMockDecodedMessageHandler<dynamic>(
+          SystemChannels.accessibility,
+          null,
+        ),
+  );
+  return nodeIds;
+}
+
+/// Turns on what TalkBack and VoiceOver turn on: accessible navigation.
+void screenReaderOn(WidgetTester tester) {
+  tester.platformDispatcher.accessibilityFeaturesTestValue =
+      const FakeAccessibilityFeatures(accessibleNavigation: true);
+  addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+}
+
+/// Fills in the open booking form and books, as a screen reader user does.
+Future<void> bookWithScreenReader(
+  WidgetTester tester, {
+  required int seats,
+}) async {
+  await typeInto(tester, 'Pilgrim name', 'Ravi Kumar');
+  await typeInto(tester, 'Phone number', '9876543210');
+  for (var i = 1; i < seats; i++) {
+    // Swipe up on "Seats" to add one.
+    tester.semantics.increase(find.semantics.byLabel('Seats'));
+    await tester.pumpAndSettle();
+  }
+  await activate(tester, seats == 1 ? 'Book 1 seat' : 'Book $seats seats');
+}
+
+SemanticsFinder bookedMessage(String text) => find.semantics.byPredicate(
+  (node) => node.label == text && node.flagsCollection.isLiveRegion,
+);
+
 void main() {
-  testWidgets('a screen reader user books a bus, hears the result and is '
-      'left on the bus they booked', (tester) async {
+  testWidgets('a screen reader user books a bus, is left on the bus they '
+      'booked, then hears the result', (tester) async {
     final semantics = tester.ensureSemantics();
+    screenReaderOn(tester);
+    final focusRequests = screenReaderFocusRequests(tester);
     tallScreen(tester);
     final api = instantApi();
     await pumpApp(tester, api);
 
     await activate(tester, 'Nilakkal – Pamba');
     await activate(tester, RegExp(r'^10:00 AM IST\n10 of 40 seats left'));
+    await bookWithScreenReader(tester, seats: 2);
 
-    await typeInto(tester, 'Pilgrim name', 'Ravi Kumar');
-    await typeInto(tester, 'Phone number', '9876543210');
-    await tester.pumpAndSettle();
-    // Swipe up on "Seats" to add one.
-    tester.semantics.increase(find.semantics.byLabel('Seats'));
-    await tester.pumpAndSettle();
-    expect(tester.semantics.find(find.byType(Semantics).first), isNotNull);
-    await activate(tester, 'Book 2 seats');
-
-    // The result is a live region, so it is read out without searching.
-    expect(
-      tester.getSemantics(find.text('Booked 2 seats. Booking ID TDB00001.')),
-      isSemantics(
-        label: 'Booked 2 seats. Booking ID TDB00001.',
-        isLiveRegion: true,
-      ),
+    // Back on the trip list. Keyboard focus is on the bus just booked, which
+    // now shows the seats left. The screen reader is announcing the screen,
+    // so its focus and the result wait, or they would be cut off.
+    final bookedRow = find.semantics.byLabel(
+      RegExp(r'^10:00 AM IST\n8 of 40 seats left'),
     );
-    // Focus is on the bus just booked, which now shows the seats left.
+    expect(bookedRow, findsOne);
     expect(focusedTrip(), _tenAm);
-    expect(
-      find.semantics.byLabel(RegExp(r'^10:00 AM IST\n8 of 40 seats left')),
-      findsOne,
-    );
+    expect(focusRequests, isEmpty);
+    expect(find.textContaining('Booked'), findsNothing);
+
+    // Then the screen reader's focus moves to the bus, and the result, a
+    // live region, is read out after it.
+    await tester.pump(TripsScreen.screenReaderSettleTime);
+    expect(focusRequests, [bookedRow.evaluate().single.id]);
+    expect(find.textContaining('Booked'), findsNothing);
+    await tester.pump(TripsScreen.resultAfterFocusTime);
+    await tester.pumpAndSettle();
+    expect(bookedMessage('Booked 2 seats. Booking ID TDB00001.'), findsOne);
     semantics.dispose();
+  });
+
+  testWidgets('a second booking reads out its own result, not the first', (
+    tester,
+  ) async {
+    // With a screen reader on, a snackbar with an action stays until it is
+    // dismissed, so the first booking's message is still up.
+    final semantics = tester.ensureSemantics();
+    screenReaderOn(tester);
+    tallScreen(tester);
+    await pumpApp(tester, instantApi());
+    await activate(tester, 'Nilakkal – Pamba');
+
+    await activate(tester, RegExp(r'^10:00 AM IST\n10 of 40 seats left'));
+    await bookWithScreenReader(tester, seats: 1);
+    await tester.pump(TripsScreen.screenReaderSettleTime);
+    await tester.pump(TripsScreen.resultAfterFocusTime);
+    await tester.pumpAndSettle();
+    expect(bookedMessage('Booked 1 seat. Booking ID TDB00001.'), findsOne);
+
+    await activate(tester, RegExp(r'^10:00 AM IST\n9 of 40 seats left'));
+    await bookWithScreenReader(tester, seats: 1);
+    await tester.pump(TripsScreen.screenReaderSettleTime);
+    await tester.pump(TripsScreen.resultAfterFocusTime);
+    await tester.pumpAndSettle();
+    expect(bookedMessage('Booked 1 seat. Booking ID TDB00002.'), findsOne);
+    expect(find.textContaining('TDB00001'), findsNothing);
+    semantics.dispose();
+  });
+
+  testWidgets('without a screen reader, the result shows at once', (
+    tester,
+  ) async {
+    tallScreen(tester);
+    await pumpApp(tester, instantApi());
+    await tester.tap(find.text('Nilakkal – Pamba'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('10:00 AM'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField).first, 'Ravi Kumar');
+    await tester.enterText(find.byType(TextFormField).last, '9876543210');
+    await tester.tap(find.text('Book 1 seat'));
+    await tester.pumpAndSettle();
+    expect(find.text('Booked 1 seat. Booking ID TDB00001.'), findsOne);
+    expect(focusedTrip(), _tenAm);
   });
 
   testWidgets('a failed booking is read out, and the form keeps its values', (
@@ -199,6 +295,29 @@ void main() {
     );
     expect(find.semantics.byLabel('സീറ്റുകൾ'), findsOne);
     expect(find.semantics.byLabel('1 സീറ്റ് ബുക്ക് ചെയ്യുക'), findsOne);
+    semantics.dispose();
+  });
+
+  testWidgets('each language in the menu is read in its own voice', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    await pumpApp(tester, instantApi());
+    await tester.tap(find.byTooltip('Language'));
+    await tester.pumpAndSettle();
+
+    String? spokenIn(String name) {
+      final node = find.semantics.byLabel(name).evaluate().single;
+      final attributes = node.attributedLabel.attributes;
+      return attributes
+          .whereType<LocaleStringAttribute>()
+          .singleOrNull
+          ?.locale
+          .languageCode;
+    }
+
+    expect(spokenIn('മലയാളം'), 'ml');
+    expect(spokenIn('English'), 'en');
     semantics.dispose();
   });
 

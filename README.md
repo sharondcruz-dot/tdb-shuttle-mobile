@@ -76,7 +76,10 @@ commit the regenerated `app_localizations*.dart` files.
   and iOS guidelines).
 - Booking results are announced: the confirmation and errors are live regions,
   so TalkBack reads them without the user looking for them. After a booking,
-  focus moves to the bus that was booked.
+  focus (keyboard and screen reader) moves to the bus that was booked. With a
+  screen reader on, the app first lets TalkBack announce the trip list, then
+  moves its focus to the bus, then shows the confirmation, so neither cuts the
+  other off.
 - Seats is one adjustable control: in TalkBack, swipe up or down to change it.
 - Text stays readable at 200% (Android's largest font size). App bar titles
   and labels wrap instead of being cut off (`test/large_text_test.dart`).
@@ -86,7 +89,8 @@ swipe right to the route, double-tap; swipe to a date chip (read as e.g.
 "Tomorrow, Thursday 24 December"), double-tap; swipe to a bus ("10:00 AM IST,
 8 of 40 seats left"), double-tap; double-tap "Pilgrim name" and type, then
 "Phone number"; on "Seats" swipe up to add a seat; double-tap "Book 2 seats".
-TalkBack reads "Booked 2 seats. Booking ID …" and focus is back on that bus.
+Back on the trip list, TalkBack's focus moves to the bus you booked ("10:00 AM
+IST, 6 of 40 seats left"), then it reads "Booked 2 seats. Booking ID …".
 
 ## Pull requests
 

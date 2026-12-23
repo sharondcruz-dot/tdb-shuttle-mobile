@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderAbstractViewport;
+import 'package:flutter/semantics.dart' show FocusSemanticEvent;
 import 'package:provider/provider.dart';
 
 import '../api/models.dart';
@@ -21,6 +22,16 @@ import 'wrapping_app_bar.dart';
 class TripsScreen extends StatefulWidget {
   const TripsScreen({super.key});
 
+  /// How long after the booking form has closed a screen reader is left to
+  /// announce the trip list, before its focus moves to the booked bus.
+  /// TalkBack waits about half a second before announcing a new screen.
+  static const screenReaderSettleTime = Duration(seconds: 1);
+
+  /// How long after the screen reader's focus moves to the booked bus the
+  /// result is shown, so it is read after the bus instead of being cut off
+  /// by it.
+  static const resultAfterFocusTime = Duration(milliseconds: 500);
+
   @override
   State<TripsScreen> createState() => _TripsScreenState();
 }
@@ -34,6 +45,7 @@ class _TripsScreenState extends State<TripsScreen> {
 
   @override
   void dispose() {
+    _screenReaderSettle?.cancel();
     for (final node in _tripFocus.values) {
       node.dispose();
     }
@@ -142,18 +154,71 @@ class _TripsScreenState extends State<TripsScreen> {
       unawaited(search.refreshTripsQuietly());
       return;
     }
+    if (!mounted) return;
     search.applyBooking(booking);
-    // Focus goes back to the bus just booked, which now shows the seats
-    // left, rather than to the top of the screen. The result itself is read
-    // out by the snackbar, a live region.
-    _focusFor(booking.tripId).requestFocus();
-    messenger.showSnackBar(SnackBar(
-      content: Text(l10n.bookedMessage(l10n.seats(booking.seats), booking.id)),
-      action: SnackBarAction(
-        label: l10n.myBookings,
-        onPressed: () => _openMyBookings(context, search, phone: booking.phone),
-      ),
-    ));
+    // An earlier booking's message may still be up: with a screen reader
+    // on, a snackbar with an action stays until it is dismissed, and a new
+    // one would wait behind it.
+    messenger.removeCurrentSnackBar();
+    _focusBookedTrip(
+      booking.tripId,
+      thenShowResult: () => messenger.showSnackBar(SnackBar(
+        content:
+            Text(l10n.bookedMessage(l10n.seats(booking.seats), booking.id)),
+        action: SnackBarAction(
+          label: l10n.myBookings,
+          onPressed: () =>
+              _openMyBookings(context, search, phone: booking.phone),
+        ),
+      )),
+    );
+  }
+
+  Timer? _screenReaderSettle;
+
+  /// Puts focus on the bus just booked, which now shows the seats left,
+  /// rather than leaving it at the top of the screen, then shows the
+  /// result (the snackbar, a live region, is read out as it appears).
+  void _focusBookedTrip(
+    String tripId, {
+    required VoidCallback thenShowResult,
+  }) {
+    // Keyboard focus.
+    final node = _focusFor(tripId)..requestFocus();
+    if (!MediaQuery.accessibleNavigationOf(context)) {
+      thenShowResult();
+      return;
+    }
+    // Screen reader focus is separate and moves only on request. Moving it
+    // makes TalkBack stop what it is saying and read the new item, and as
+    // the booking form closes TalkBack moves its own focus onto the trip
+    // list. So, one at a time: let the form close and TalkBack settle, then
+    // move its focus to the bus, then show the result, which TalkBack
+    // queues after the bus.
+    void moveFocusThenShowResult() {
+      _screenReaderSettle?.cancel();
+      _screenReaderSettle = Timer(TripsScreen.screenReaderSettleTime, () {
+        if (!mounted) return thenShowResult();
+        node.context
+            ?.findRenderObject()
+            ?.sendSemanticsEvent(const FocusSemanticEvent());
+        _screenReaderSettle =
+            Timer(TripsScreen.resultAfterFocusTime, thenShowResult);
+      });
+    }
+
+    final closing = ModalRoute.of(context)?.secondaryAnimation;
+    if (closing == null || closing.isDismissed) {
+      moveFocusThenShowResult();
+      return;
+    }
+    void onStatus(AnimationStatus status) {
+      if (!status.isDismissed) return;
+      closing.removeStatusListener(onStatus);
+      moveFocusThenShowResult();
+    }
+
+    closing.addStatusListener(onStatus);
   }
 
   /// Opens My bookings, looking up [phone] if given or else the number
