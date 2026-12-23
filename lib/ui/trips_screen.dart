@@ -18,25 +18,34 @@ class TripsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final search = context.watch<TripSearchController>();
-    return Scaffold(
-      appBar: AppBar(title: const Text('Pilgrim shuttle buses')),
-      body: RefreshIndicator(
-        onRefresh: search.refresh,
-        child: ListView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          children: [
-            const _SectionTitle('Route'),
-            _RoutePicker(search: search),
-            const _SectionTitle('Date'),
-            _DatePicker(search: search),
-            const Padding(
-              padding: EdgeInsets.fromLTRB(16, 4, 16, 0),
-              child: Text('All times are Indian Standard Time (IST).'),
-            ),
-            const Divider(height: 24),
-            ..._tripSection(context, search),
-          ],
+    // While there is an earlier route or date to go back to, the system back
+    // button returns to it instead of leaving the app.
+    return PopScope(
+      canPop: !search.canGoBack,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) search.goBack();
+      },
+      child: Scaffold(
+        appBar: AppBar(title: const Text('Pilgrim shuttle buses')),
+        body: RefreshIndicator(
+          onRefresh: search.refresh,
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            children: [
+              if (search.notice case final notice?) _NoticeBanner(notice),
+              const _SectionTitle('Route'),
+              _RoutePicker(search: search),
+              const _SectionTitle('Date'),
+              _DatePicker(search: search),
+              const Padding(
+                padding: EdgeInsets.fromLTRB(16, 4, 16, 0),
+                child: Text('All times are Indian Standard Time (IST).'),
+              ),
+              const Divider(height: 24),
+              ..._tripSection(context, search),
+            ],
+          ),
         ),
       ),
     );
@@ -98,6 +107,37 @@ class TripsScreen extends StatelessWidget {
       content: Text('Booked ${seatsLabel(booking.seats)}. '
           'Booking ID ${booking.id}.'),
     ));
+  }
+}
+
+/// Explains why the screen isn't showing exactly what a link asked for.
+class _NoticeBanner extends StatelessWidget {
+  const _NoticeBanner(this.notice);
+
+  final SelectionNotice notice;
+
+  @override
+  Widget build(BuildContext context) {
+    final message = switch (notice) {
+      SelectionNotice.routeNotFound =>
+        'That route is not available. Choose a route below.',
+      SelectionNotice.dateNotOnSale =>
+        "Buses for that date aren't on sale. Showing today's buses.",
+    };
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+      // Announced by screen readers, which otherwise wouldn't notice it.
+      child: Semantics(
+        liveRegion: true,
+        child: Card(
+          color: Theme.of(context).colorScheme.secondaryContainer,
+          child: ListTile(
+            leading: const Icon(Icons.info_outline),
+            title: Text(message),
+          ),
+        ),
+      ),
+    );
   }
 }
 

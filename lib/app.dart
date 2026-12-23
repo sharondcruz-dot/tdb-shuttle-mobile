@@ -1,33 +1,59 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
 import 'api/shuttle_api.dart';
+import 'navigation/router.dart';
+import 'state/selection_store.dart';
 import 'state/trip_search_controller.dart';
-import 'ui/trips_screen.dart';
 import 'util/clock.dart';
 
-class ShuttleApp extends StatelessWidget {
-  const ShuttleApp({super.key, required this.api, this.clock = const Clock()});
+class ShuttleApp extends StatefulWidget {
+  const ShuttleApp({
+    super.key,
+    required this.api,
+    required this.selectionStore,
+    this.clock = const Clock(),
+  });
 
   final ShuttleApi api;
+  final SelectionStore selectionStore;
   final Clock clock;
+
+  @override
+  State<ShuttleApp> createState() => _ShuttleAppState();
+}
+
+class _ShuttleAppState extends State<ShuttleApp> {
+  // Created before the router, because the router hands deep links to it.
+  late final TripSearchController _search = TripSearchController(
+    api: widget.api,
+    clock: widget.clock,
+    store: widget.selectionStore,
+  )..start();
+
+  late final GoRouter _router = createRouter(_search);
+
+  @override
+  void dispose() {
+    _router.dispose();
+    _search.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     return MultiProvider(
       providers: [
-        Provider<ShuttleApi>.value(value: api),
-        Provider<Clock>.value(value: clock),
-        ChangeNotifierProvider(
-          create: (_) =>
-              TripSearchController(api: api, clock: clock)..loadRoutes(),
-        ),
+        Provider<ShuttleApi>.value(value: widget.api),
+        Provider<Clock>.value(value: widget.clock),
+        ChangeNotifierProvider<TripSearchController>.value(value: _search),
       ],
-      child: MaterialApp(
+      child: MaterialApp.router(
         title: 'TDB Shuttle',
         debugShowCheckedModeBanner: false,
         theme: ThemeData(colorSchemeSeed: Colors.deepOrange),
-        home: const TripsScreen(),
+        routerConfig: _router,
       ),
     );
   }

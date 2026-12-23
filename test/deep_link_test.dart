@@ -1,0 +1,225 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:tdb_shuttle_mobile/api/mock_shuttle_api.dart';
+import 'package:tdb_shuttle_mobile/api/models.dart';
+import 'package:tdb_shuttle_mobile/app.dart';
+import 'package:tdb_shuttle_mobile/state/selection_store.dart';
+import 'package:tdb_shuttle_mobile/util/clock.dart';
+
+// Wednesday 23 Dec 2026, 09:00 IST. Buses are on sale until Tue 29 Dec.
+final clock = Clock(() => DateTime.utc(2026, 12, 23, 3, 30));
+
+MockShuttleApi instantApi() => MockShuttleApi(
+  failureRate: 0,
+  minDelay: Duration.zero,
+  maxDelay: Duration.zero,
+  clock: clock,
+);
+
+Future<void> pumpApp(
+  WidgetTester tester, {
+  MockShuttleApi? api,
+  SelectionStore? store,
+}) async {
+  await tester.pumpWidget(
+    ShuttleApp(
+      api: api ?? instantApi(),
+      clock: clock,
+      selectionStore: store ?? MemorySelectionStore(),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+bool isChipSelected(WidgetTester tester, String label) =>
+    tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, label)).selected;
+
+/// Simulates the OS delivering a link while the app is already running.
+Future<void> openLinkWhileRunning(WidgetTester tester, String link) async {
+  await tester.binding.handlePushRoute(link);
+  await tester.pumpAndSettle();
+}
+
+/// Simulates the Android system back button.
+Future<void> pressSystemBack(WidgetTester tester) async {
+  await tester.binding.handlePopRoute();
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  testWidgets('a deep link that starts the app shows its route and date', (
+    tester,
+  ) async {
+    tester.binding.platformDispatcher.defaultRouteNameTestValue =
+        'tdbshuttle://trips?route=NLK-PMB&date=2026-12-27';
+    addTearDown(
+      tester.binding.platformDispatcher.clearDefaultRouteNameTestValue,
+    );
+
+    await pumpApp(tester);
+
+    expect(isChipSelected(tester, 'Nilakkal – Pamba'), isTrue);
+    expect(isChipSelected(tester, 'Sun 27 Dec'), isTrue);
+    // Sunday's buses, none of which has left yet.
+    expect(find.text('Departed'), findsNothing);
+    expect(find.text('4:00 AM'), findsOneWidget);
+  });
+
+  testWidgets('a deep link opened while the app runs replaces the selection, '
+      'and back returns to the previous one', (tester) async {
+    await pumpApp(tester);
+    await tester.tap(find.text('Erumeli – Pamba'));
+    await tester.pumpAndSettle();
+
+    await openLinkWhileRunning(
+      tester,
+      'tdbshuttle://trips?route=NLK-PMB&date=2026-12-27',
+    );
+    expect(isChipSelected(tester, 'Nilakkal – Pamba'), isTrue);
+    expect(isChipSelected(tester, 'Sun 27 Dec'), isTrue);
+
+    await pressSystemBack(tester);
+    expect(isChipSelected(tester, 'Erumeli – Pamba'), isTrue);
+    expect(isChipSelected(tester, 'Today'), isTrue);
+  });
+
+  testWidgets('the same link opened twice is applied both times', (
+    tester,
+  ) async {
+    const link = 'tdbshuttle://trips?route=NLK-PMB&date=2026-12-27';
+    await pumpApp(tester);
+    await openLinkWhileRunning(tester, link);
+    await tester.tap(find.text('Erumeli – Pamba'));
+    await tester.pumpAndSettle();
+
+    await openLinkWhileRunning(tester, link);
+
+    expect(isChipSelected(tester, 'Nilakkal – Pamba'), isTrue);
+  });
+
+  testWidgets('a link to a date that is not on sale explains what it shows', (
+    tester,
+  ) async {
+    await pumpApp(tester);
+
+    await openLinkWhileRunning(
+      tester,
+      'tdbshuttle://trips?route=NLK-PMB&date=2026-12-01',
+    );
+
+    expect(isChipSelected(tester, 'Today'), isTrue);
+    expect(
+      find.text("Buses for that date aren't on sale. Showing today's buses."),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('system back steps back through route and date choices', (
+    tester,
+  ) async {
+    await pumpApp(tester);
+    await tester.tap(find.text('Nilakkal – Pamba'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Tomorrow'));
+    await tester.pumpAndSettle();
+
+    await pressSystemBack(tester);
+    expect(isChipSelected(tester, 'Nilakkal – Pamba'), isTrue);
+    expect(isChipSelected(tester, 'Today'), isTrue);
+
+    await pressSystemBack(tester);
+    expect(isChipSelected(tester, 'Nilakkal – Pamba'), isFalse);
+    expect(find.text('Choose a route to see the buses.'), findsOneWidget);
+  });
+
+  testWidgets('back on the booking form closes the form, not the selection', (
+    tester,
+  ) async {
+    await pumpApp(tester);
+    await tester.tap(find.text('Nilakkal – Pamba'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('10:00 AM'),
+      100,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.tap(find.text('10:00 AM'));
+    await tester.pumpAndSettle();
+    expect(find.text('Book seats'), findsOneWidget);
+
+    await pressSystemBack(tester);
+
+    expect(find.text('Book seats'), findsNothing);
+    expect(find.text('10:00 AM'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Nilakkal – Pamba'), -100,
+        scrollable: find.byType(Scrollable).last);
+    expect(isChipSelected(tester, 'Nilakkal – Pamba'), isTrue);
+  });
+
+  testWidgets('the selection survives the app being closed and reopened', (
+    tester,
+  ) async {
+    final store = MemorySelectionStore();
+    await pumpApp(tester, store: store);
+    await tester.tap(find.text('Pathanamthitta – Pamba'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Fri 25 Dec'));
+    await tester.tap(find.text('Fri 25 Dec'));
+    await tester.pumpAndSettle();
+
+    // Kill the app, then start it again against the same storage.
+    await tester.pumpWidget(const SizedBox());
+    await pumpApp(tester, store: store);
+
+    expect(isChipSelected(tester, 'Pathanamthitta – Pamba'), isTrue);
+    expect(isChipSelected(tester, 'Fri 25 Dec'), isTrue);
+    expect(find.text('10:00 AM'), findsOneWidget);
+  });
+
+  testWidgets('a slow reply for a date the pilgrim left is never shown', (
+    tester,
+  ) async {
+    final api = SlowFirstReplyApi();
+    await pumpApp(tester, api: api);
+
+    // Today's list (3 buses already departed) takes 5 s to arrive;
+    // tomorrow's (none departed) comes back at once.
+    await tester.tap(find.text('Nilakkal – Pamba'));
+    await tester.pump();
+    await tester.tap(find.text('Tomorrow'));
+    await tester.pumpAndSettle();
+    expect(find.text('Departed'), findsNothing);
+
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+
+    expect(api.repliesSent, 2, reason: 'the slow reply did arrive');
+    expect(isChipSelected(tester, 'Tomorrow'), isTrue);
+    expect(find.text('Departed'), findsNothing);
+  });
+}
+
+/// The first getTrips call takes 5 s; every later one is instant.
+class SlowFirstReplyApi extends MockShuttleApi {
+  SlowFirstReplyApi()
+    : super(
+        failureRate: 0,
+        minDelay: Duration.zero,
+        maxDelay: Duration.zero,
+        clock: clock,
+      );
+
+  int repliesSent = 0;
+  bool _isFirstCall = true;
+
+  @override
+  Future<List<Trip>> getTrips(String routeId, DateTime date) async {
+    if (_isFirstCall) {
+      _isFirstCall = false;
+      await Future<void>.delayed(const Duration(seconds: 5));
+    }
+    final trips = await super.getTrips(routeId, date);
+    repliesSent++;
+    return trips;
+  }
+}

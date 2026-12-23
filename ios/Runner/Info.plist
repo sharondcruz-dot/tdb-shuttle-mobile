@@ -66,5 +66,18 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>FlutterDeepLinkingEnabled</key>
+	<true/>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>in.tdb.tdbShuttleMobile</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>tdbshuttle</string>
+			</array>
+		</dict>
+	</array>
 </dict>
 </plist>
