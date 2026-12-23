@@ -90,6 +90,9 @@ class Booking {
   final int seats;
   final BookingStatus status;
 
+  /// Once the bus has left, the booking can no longer be cancelled.
+  bool hasDeparted(DateTime now) => !departure.isAfter(now);
+
   Booking copyWith({BookingStatus? status}) => Booking(
         id: id,
         tripId: tripId,
