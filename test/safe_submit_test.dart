@@ -174,4 +174,69 @@ void main() {
     expect(find.text('9 of 40 seats left'), findsOneWidget);
     expect(find.textContaining('Booked 1 seat'), findsOneWidget);
   });
+
+  testWidgets('changing the seats after a lost reply does not book twice '
+      'without asking', (tester) async {
+    final api = instantApi();
+    await openFilledForm(tester, api);
+
+    api
+      ..failureRate = 1
+      ..lostResponseRate = 1;
+    await tapBook(tester);
+    await tester.pumpAndSettle();
+
+    api.failureRate = 0;
+    await tester.tap(find.byTooltip('Add a seat')); // changes their mind
+    await tester.pump();
+    await tapBook(tester);
+    await tester.pumpAndSettle();
+
+    expect(await bookingsOnServer(tester, api), 1);
+    expect(
+      find.textContaining('earlier booking on this bus went through'),
+      findsOneWidget,
+    );
+
+    await tapBook(tester); // they really do want another booking
+    await tester.pumpAndSettle();
+
+    expect(await bookingsOnServer(tester, api), 2);
+  });
+
+  testWidgets('leaving the form after a lost reply and booking again does '
+      'not book twice', (tester) async {
+    final api = instantApi();
+    await openFilledForm(tester, api);
+
+    api
+      ..failureRate = 1
+      ..lostResponseRate = 1;
+    await tapBook(tester);
+    await tester.pumpAndSettle();
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    api.failureRate = 0;
+    await tester.scrollUntilVisible(
+      find.text('10:00 AM'),
+      100,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.tap(find.text('10:00 AM'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Pilgrim name'),
+      'Ravi Kumar',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Phone number'),
+      _phone,
+    );
+    await tapBook(tester);
+    await tester.pumpAndSettle();
+
+    expect(await bookingsOnServer(tester, api), 1);
+    expect(find.textContaining('Booked 1 seat'), findsOneWidget);
+  });
 }

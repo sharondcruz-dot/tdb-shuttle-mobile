@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../api/models.dart';
 import '../api/shuttle_api.dart';
 import '../state/booking_form_controller.dart';
+import '../state/pending_booking_keys.dart';
 import '../util/ist.dart';
 import '../util/phone_input_formatter.dart';
 import '../util/validators.dart';
@@ -36,7 +37,10 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
   @override
   void initState() {
     super.initState();
-    _controller = BookingFormController(api: context.read<ShuttleApi>());
+    _controller = BookingFormController(
+      api: context.read<ShuttleApi>(),
+      keys: context.read<PendingBookingKeys>(),
+    );
   }
 
   @override

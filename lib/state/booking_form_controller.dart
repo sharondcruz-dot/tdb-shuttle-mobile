@@ -1,34 +1,32 @@
 import 'package:flutter/foundation.dart';
 
+import '../api/api_exception.dart';
 import '../api/models.dart';
 import '../api/shuttle_api.dart';
-import '../util/idempotency_key.dart';
+import 'pending_booking_keys.dart';
 
 /// Sends one booking request and tracks whether it is in flight or failed.
 ///
 /// Two things keep a pilgrim on a slow network from booking twice:
 /// - only one request is in flight at a time; a second tap is ignored;
-/// - a retry after an error carries the same idempotency key as the first
-///   try, so if that try did reach the server, the server answers with the
-///   booking it already made instead of making another.
+/// - every try on a trip carries the same idempotency key until one clearly
+///   succeeds (see [PendingBookingKeys]), so a retry after an error can't
+///   make a second booking if the first try did reach the server.
+///
+/// The key is kept even if the pilgrim edits the form after an error. If
+/// the earlier try was booked, the server refuses the changed details
+/// (`idempotencyKeyReused`); that refusal is the only sign the earlier
+/// booking exists, so the pilgrim is told, and only a further tap books
+/// again, deliberately, under a new key.
 class BookingFormController extends ChangeNotifier {
-  BookingFormController({
-    required this._api,
-    this._newKey = generateIdempotencyKey,
-  });
+  BookingFormController({required this._api, required this._keys});
 
   final ShuttleApi _api;
-  final String Function() _newKey;
+  final PendingBookingKeys _keys;
 
   bool _submitting = false;
   Object? _error;
   bool _disposed = false;
-
-  // The key of the last attempt that did not succeed, and the details it was
-  // sent with. The same details are retried under the same key; changed
-  // details are a different booking and get a new one.
-  String? _key;
-  String? _keyedDetails;
 
   bool get isSubmitting => _submitting;
 
@@ -56,10 +54,16 @@ class BookingFormController extends ChangeNotifier {
         name: name,
         phone: phone,
         seats: seats,
-        idempotencyKey: _keyFor('$tripId|$name|$phone|$seats'),
+        idempotencyKey: _keys.forTrip(tripId),
       ));
-      _key = null; // Done; the next booking is a new attempt.
+      _keys.finish(tripId); // Done; the next booking is a new attempt.
       return booking;
+    } on ApiException catch (e) {
+      // The earlier try was booked with other details. The pilgrim has now
+      // been told; if they book again, it is a new booking on purpose.
+      if (e.code == ApiErrorCode.idempotencyKeyReused) _keys.finish(tripId);
+      _error = e;
+      return null;
     } on Exception catch (e) {
       _error = e;
       return null;
@@ -67,14 +71,6 @@ class BookingFormController extends ChangeNotifier {
       _submitting = false;
       _notify();
     }
-  }
-
-  String _keyFor(String details) {
-    if (_key == null || _keyedDetails != details) {
-      _key = _newKey();
-      _keyedDetails = details;
-    }
-    return _key!;
   }
 
   // The screen can close while a request is in flight.

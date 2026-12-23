@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import 'api/shuttle_api.dart';
 import 'navigation/router.dart';
+import 'state/pending_booking_keys.dart';
 import 'state/selection_store.dart';
 import 'state/trip_search_controller.dart';
 import 'util/clock.dart';
@@ -34,6 +35,10 @@ class _ShuttleAppState extends State<ShuttleApp> {
 
   late final GoRouter _router = createRouter(_search);
 
+  // Outlives each booking form, so leaving the form after an error and
+  // coming back carries on the same booking attempt.
+  final _pendingBookingKeys = PendingBookingKeys();
+
   @override
   void dispose() {
     _router.dispose();
@@ -48,6 +53,7 @@ class _ShuttleAppState extends State<ShuttleApp> {
         Provider<ShuttleApi>.value(value: widget.api),
         Provider<Clock>.value(value: widget.clock),
         ChangeNotifierProvider<TripSearchController>.value(value: _search),
+        Provider<PendingBookingKeys>.value(value: _pendingBookingKeys),
       ],
       child: MaterialApp.router(
         title: 'TDB Shuttle',
