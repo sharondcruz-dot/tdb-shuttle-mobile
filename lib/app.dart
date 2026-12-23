@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
@@ -45,7 +47,10 @@ class _ShuttleAppState extends State<ShuttleApp> {
   late final MyBookingsController _myBookings = MyBookingsController(
     api: widget.api,
     clock: widget.clock,
-    onCancelled: _search.applyCancellation,
+    // Fetches the seat counts rather than adding the seats back here: the
+    // list on screen may already include this cancellation, and the server
+    // also confirms a booking that was already cancelled.
+    onCancelled: (_) => unawaited(_search.refreshTripsQuietly()),
   );
 
   @override

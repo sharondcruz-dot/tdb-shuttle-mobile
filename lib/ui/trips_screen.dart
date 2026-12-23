@@ -104,7 +104,6 @@ class TripsScreen extends StatelessWidget {
     final route = search.selectedRoute;
     if (route == null) return;
     final messenger = ScaffoldMessenger.of(context);
-    final myBookings = context.read<MyBookingsController>();
     final booking = await Navigator.of(context).push<Booking>(
       MaterialPageRoute(
         builder: (_) => BookingFormScreen(trip: trip, route: route),
@@ -121,19 +120,24 @@ class TripsScreen extends StatelessWidget {
           'Booking ID ${booking.id}.'),
       action: SnackBarAction(
         label: 'My bookings',
-        onPressed: () {
-          myBookings.load(booking.phone);
-          _openMyBookings(context, search);
-        },
+        onPressed: () => _openMyBookings(context, search, phone: booking.phone),
       ),
     ));
   }
 
-  /// Seats released by cancelling show up in the trip list on the way back.
+  /// Opens My bookings, looking up [phone] if given or else the number
+  /// looked up last, so the pilgrim sees what the server holds now. Seats
+  /// released by cancelling show up in the trip list on the way back.
   Future<void> _openMyBookings(
     BuildContext context,
-    TripSearchController search,
-  ) async {
+    TripSearchController search, {
+    String? phone,
+  }) async {
+    final myBookings = context.read<MyBookingsController>();
+    unawaited(phone == null ? myBookings.reload() : myBookings.load(phone));
+    // The booking snackbar would otherwise follow onto My bookings, where
+    // its action would open the screen a second time.
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
     await Navigator.of(context).push<void>(
       MaterialPageRoute(builder: (_) => const MyBookingsScreen()),
     );

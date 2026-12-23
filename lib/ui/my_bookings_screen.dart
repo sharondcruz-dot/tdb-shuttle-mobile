@@ -30,11 +30,9 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
   void initState() {
     super.initState();
     _controller = context.read<MyBookingsController>();
+    // Whoever opens this screen starts the lookup (see TripsScreen); doing
+    // it here would notify listeners in the middle of a build.
     _phone = TextEditingController(text: _controller.phone);
-    // Coming back to the screen: show what the server holds now.
-    if (_controller.phone != null && _controller.bookings is! Loading) {
-      _controller.reload();
-    }
   }
 
   @override

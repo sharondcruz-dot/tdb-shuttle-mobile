@@ -150,6 +150,50 @@ void main() {
     expect(passedOn, ['B2']);
   });
 
+  group('looking up the same number again', () {
+    Future<void> failedCancel(String id) async {
+      final cancel = controller.cancel(booking(id));
+      api.cancels.last.reply.completeError(const ApiException.network());
+      await cancel;
+    }
+
+    test('keeps the list on screen while it refreshes', () async {
+      await loaded([booking('B1')]);
+
+      unawaited(controller.reload());
+
+      expect(controller.bookings, isA<Loaded<List<Booking>>>());
+    });
+
+    test('keeps the error of a cancel that did not go through', () async {
+      await loaded([booking('B1')]);
+      await failedCancel('B1');
+
+      await loaded([booking('B1')]);
+
+      expect(controller.cancelError('B1'), isNotNull);
+    });
+
+    test('drops the error once the server shows it cancelled', () async {
+      await loaded([booking('B1')]);
+      await failedCancel('B1'); // the reply was lost; it did go through
+
+      await loaded([booking('B1').copyWith(status: BookingStatus.cancelled)]);
+
+      expect(controller.cancelError('B1'), isNull);
+    });
+
+    test('a different number starts afresh', () async {
+      await loaded([booking('B1')]);
+      await failedCancel('B1');
+
+      unawaited(controller.load('9000000001'));
+
+      expect(controller.bookings, isA<Loading<List<Booking>>>());
+      expect(controller.cancelError('B1'), isNull);
+    });
+  });
+
   test('trying again clears the earlier error', () async {
     await loaded([booking('B1')]);
     final failed = controller.cancel(booking('B1'));

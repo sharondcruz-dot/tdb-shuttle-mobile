@@ -30,8 +30,8 @@ class MyBookingsController extends ChangeNotifier {
   final ShuttleApi _api;
   final Clock _clock;
 
-  /// Told of each cancellation the server confirms, so other screens can
-  /// give the seats back.
+  /// Told of each cancellation the server confirms, so the trip list can
+  /// fetch the freed seats.
   final void Function(Booking cancelled)? _onCancelled;
 
   String? _phone;
@@ -71,17 +71,28 @@ class MyBookingsController extends ChangeNotifier {
 
   /// Looks up the bookings for [phone]. A reply for an earlier lookup that
   /// arrives late is ignored.
+  ///
+  /// Looking up the same number again keeps the list on screen while it
+  /// refreshes, and keeps the errors of cancellations that didn't go
+  /// through: a pilgrim who left while one was failing must still see why
+  /// the booking is active when they come back.
   Future<void> load(String phone) async {
     final request = ++_request;
+    final samePhone = phone == _phone;
     _phone = phone;
-    // Errors belong to the list they were shown on.
-    _cancelErrors.clear();
-    _bookings = const Loading();
+    if (!samePhone) _cancelErrors.clear();
+    if (!samePhone || _bookings is! Loaded) _bookings = const Loading();
     _notify();
     try {
       final list = await _api.getBookings(phone);
       if (request != _request) return;
       _bookings = Loaded(list);
+      // A cancel whose reply was lost may have gone through after all.
+      for (final booking in list) {
+        if (booking.status == BookingStatus.cancelled) {
+          _cancelErrors.remove(booking.id);
+        }
+      }
     } on Exception catch (e) {
       if (request != _request) return;
       _bookings = LoadFailed(e);

@@ -153,8 +153,8 @@ void main() {
     expect(find.text('10 of 40 seats left'), findsOneWidget);
   });
 
-  testWidgets('the seats come back on the trip list even if it cannot be '
-      'refreshed', (tester) async {
+  testWidgets('the freed seats are fetched as soon as the cancel is confirmed, '
+      'so a failed refresh on the way back does not hide them', (tester) async {
     final api = slowApi();
     await bookTenAm(tester, api);
     await pumpApp(tester, api);
@@ -162,7 +162,8 @@ void main() {
     await tester.pumpAndSettle();
     await openMyBookings(tester);
     await cancelAndConfirm(tester);
-    await serverReplies(tester);
+    await serverReplies(tester); // the cancel
+    await serverReplies(tester); // the trip list fetching the freed seats
 
     api.failureRate = 1; // the refresh on the way back fails
     await tester.pageBack();
@@ -257,5 +258,99 @@ void main() {
 
     expect(find.text('Wed 23 Dec, 10:00 AM IST'), findsOneWidget);
     expect(find.text('1 seat · Booking ID TDB00001'), findsOneWidget);
+  });
+
+  group('review', () {
+    Future<void> backToTrips(WidgetTester tester) async {
+      await tester.pageBack();
+      await serverReplies(tester);
+    }
+
+    testWidgets('opening My bookings again refreshes it without an error', (
+      tester,
+    ) async {
+      final api = slowApi();
+      await bookTenAm(tester, api);
+      await pumpApp(tester, api);
+      await openMyBookings(tester);
+      await backToTrips(tester);
+
+      await tester.tap(find.byTooltip('My bookings'));
+      await serverReplies(tester);
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('2 seats · Booking ID TDB00001'), findsOneWidget);
+    });
+
+    testWidgets('a cancel that fails after the pilgrim left still shows its '
+        'error when they come back', (tester) async {
+      final api = slowApi();
+      await bookTenAm(tester, api);
+      await pumpApp(tester, api);
+      await openMyBookings(tester);
+
+      api
+        ..failureRate = 1
+        ..lostResponseRate = 0;
+      await cancelAndConfirm(tester);
+      await tester.pump(const Duration(milliseconds: 300));
+      await backToTrips(tester); // the cancel fails meanwhile
+      api.failureRate = 0;
+
+      await tester.tap(find.byTooltip('My bookings'));
+      await serverReplies(tester);
+
+      expect(find.text('Booked'), findsOneWidget);
+      expect(
+        find.textContaining("Couldn't confirm the cancellation"),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('cancelling a booking already cancelled at the counter '
+        'succeeds and the trip list shows the seats once', (tester) async {
+      final api = slowApi();
+      final booking = await bookTenAm(tester, api);
+      await pumpApp(tester, api);
+      await tester.tap(find.text('Nilakkal – Pamba'));
+      await tester.pumpAndSettle();
+      await openMyBookings(tester);
+
+      // Cancelled at the counter; this screen still shows it as booked.
+      await onServer(tester, api.cancelBooking(booking.id));
+      await cancelAndConfirm(tester);
+      await serverReplies(tester); // the cancel
+      await serverReplies(tester); // the trip list fetching the freed seats
+      api.failureRate = 1; // and the refresh on the way back fails
+      await backToTrips(tester);
+
+      await tester.scrollUntilVisible(
+        find.text('10:00 AM'),
+        100,
+        scrollable: find.byType(Scrollable).last,
+      );
+      expect(find.text('10 of 40 seats left'), findsOneWidget);
+    });
+
+    testWidgets('opening My bookings hides the booking snackbar', (
+      tester,
+    ) async {
+      final api = slowApi();
+      await pumpApp(tester, api);
+      tester
+          .state<ScaffoldMessengerState>(find.byType(ScaffoldMessenger))
+          .showSnackBar(
+            SnackBar(
+              content: const Text('Booked'),
+              action: SnackBarAction(label: 'My bookings', onPressed: () {}),
+            ),
+          );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('My bookings'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(SnackBar), findsNothing);
+    });
   });
 }
