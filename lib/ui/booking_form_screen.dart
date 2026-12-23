@@ -5,14 +5,14 @@ import 'package:provider/provider.dart';
 
 import '../api/models.dart';
 import '../api/shuttle_api.dart';
+import '../l10n/l10n.dart';
 import '../state/booking_form_controller.dart';
 import '../state/pending_booking_keys.dart';
-import '../util/ist.dart';
 import '../util/phone_input_formatter.dart';
 import '../util/validators.dart';
 import 'status_views.dart';
+import 'wrapping_app_bar.dart';
 
-String seatsLabel(int n) => n == 1 ? '1 seat' : '$n seats';
 
 /// Book seats on one trip. Pops with the confirmed [Booking].
 class BookingFormScreen extends StatefulWidget {
@@ -67,6 +67,7 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
     return ListenableBuilder(
       listenable: _controller,
       builder: (context, _) {
+        final l10n = context.l10n;
         final error = _controller.error;
         // Leaving while the booking is in flight would lose its result even
         // though the server may have taken the seats, so back is blocked
@@ -74,7 +75,7 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
         return PopScope(
           canPop: !_controller.isSubmitting,
           child: Scaffold(
-            appBar: AppBar(title: const Text('Book seats')),
+            appBar: wrappingAppBar(context, title: l10n.bookSeatsTitle),
             body: SafeArea(
               child: Form(
                 key: _formKey,
@@ -88,29 +89,38 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
                       // Locked while sending, so what is on screen is what
                       // was sent.
                       readOnly: _controller.isSubmitting,
-                      decoration: const InputDecoration(
-                        labelText: 'Pilgrim name',
-                        border: OutlineInputBorder(),
+                      decoration: InputDecoration(
+                        // Wraps rather than being cut off at large font sizes.
+                        label: Text(
+                          l10n.pilgrimName,
+                          softWrap: true,
+                          overflow: TextOverflow.visible,
+                        ),
+                        border: const OutlineInputBorder(),
                       ),
                       textCapitalization: TextCapitalization.words,
                       textInputAction: TextInputAction.next,
                       maxLength: maxNameLength,
                       autofillHints: const [AutofillHints.name],
-                      validator: validateName,
+                      validator: (v) => validateName(v, l10n),
                     ),
                     const SizedBox(height: 8),
                     TextFormField(
                       controller: _phone,
                       readOnly: _controller.isSubmitting,
-                      decoration: const InputDecoration(
-                        labelText: 'Phone number',
+                      decoration: InputDecoration(
+                        label: Text(
+                          l10n.phoneNumber,
+                          softWrap: true,
+                          overflow: TextOverflow.visible,
+                        ),
                         prefixText: '+91 ',
-                        border: OutlineInputBorder(),
+                        border: const OutlineInputBorder(),
                       ),
                       keyboardType: TextInputType.phone,
                       inputFormatters: const [IndianMobileInputFormatter()],
                       autofillHints: const [AutofillHints.telephoneNumberNational],
-                      validator: validatePhone,
+                      validator: (v) => validatePhone(v, l10n),
                     ),
                     const SizedBox(height: 16),
                     _SeatStepper(
@@ -120,14 +130,19 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
                       onChanged: (v) => setState(() => _seats = v),
                     ),
                     Text(
-                      'Up to ${seatsLabel(_maxSeats)} on this bus.',
+                      l10n.upToSeats(l10n.seats(_maxSeats)),
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
                     if (error != null) ...[
                       const SizedBox(height: 16),
-                      Text(
-                        describeError(error),
-                        style: TextStyle(color: Theme.of(context).colorScheme.error),
+                      // A live region: screen readers read the failure out
+                      // as it appears, wherever their focus is.
+                      Semantics(
+                        liveRegion: true,
+                        child: Text(
+                          describeError(l10n, error),
+                          style: TextStyle(color: Theme.of(context).colorScheme.error),
+                        ),
                       ),
                     ],
                     const SizedBox(height: 24),
@@ -137,17 +152,24 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
                     FilledButton(
                       onPressed: _controller.isSubmitting ? null : _submit,
                       child: _controller.isSubmitting
-                          ? const SizedBox.square(
+                          ? SizedBox.square(
                               dimension: 20,
-                              child: CircularProgressIndicator(strokeWidth: 2),
+                              // The button keeps a name while it spins.
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                semanticsLabel: l10n.sendingBooking,
+                              ),
                             )
-                          : Text('Book ${seatsLabel(_seats)}'),
+                          : Text(l10n.bookButton(l10n.seats(_seats))),
                     ),
                     if (_controller.isSubmitting) ...[
                       const SizedBox(height: 8),
-                      const Text(
-                        'Sending your booking. Please stay on this screen.',
-                        textAlign: TextAlign.center,
+                      Semantics(
+                        liveRegion: true,
+                        child: Text(
+                          l10n.sendingBooking,
+                          textAlign: TextAlign.center,
+                        ),
                       ),
                     ],
                   ],
@@ -178,9 +200,8 @@ class _TripSummary extends StatelessWidget {
           children: [
             Text(route.name, style: text.titleMedium),
             const SizedBox(height: 4),
-            Text('${formatDay(istDateOf(trip.departure))}, '
-                '${formatIstTime(trip.departure)} IST'),
-            Text('${trip.remainingSeats} of ${trip.capacity} seats left'),
+            Text(context.departure(trip.departure)),
+            Text(context.l10n.seatsLeft(trip.remainingSeats, trip.capacity)),
           ],
         ),
       ),
@@ -204,23 +225,48 @@ class _SeatStepper extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final canRemove = enabled && value > 1;
+    final canAdd = enabled && value < max;
     return Row(
       children: [
+        // One adjustable control for screen readers: "Seats, 2", and swipe
+        // up or down to change it. The buttons stay for those who prefer
+        // them.
         Expanded(
-          child: Text('Seats', style: Theme.of(context).textTheme.titleMedium),
+          child: Semantics(
+            label: l10n.seatsHeading,
+            value: '$value',
+            increasedValue: canAdd ? '${value + 1}' : null,
+            decreasedValue: canRemove ? '${value - 1}' : null,
+            onIncrease: canAdd ? () => onChanged(value + 1) : null,
+            onDecrease: canRemove ? () => onChanged(value - 1) : null,
+            child: ExcludeSemantics(
+              child: Text(
+                l10n.seatsHeading,
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+            ),
+          ),
         ),
         IconButton.outlined(
-          tooltip: 'Remove a seat',
-          onPressed: enabled && value > 1 ? () => onChanged(value - 1) : null,
+          tooltip: l10n.removeSeat,
+          onPressed: canRemove ? () => onChanged(value - 1) : null,
           icon: const Icon(Icons.remove),
         ),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Text('$value', style: Theme.of(context).textTheme.headlineSmall),
+          // Already read out as the value of "Seats".
+          child: ExcludeSemantics(
+            child: Text(
+              '$value',
+              style: Theme.of(context).textTheme.headlineSmall,
+            ),
+          ),
         ),
         IconButton.outlined(
-          tooltip: 'Add a seat',
-          onPressed: enabled && value < max ? () => onChanged(value + 1) : null,
+          tooltip: l10n.addSeat,
+          onPressed: canAdd ? () => onChanged(value + 1) : null,
           icon: const Icon(Icons.add),
         ),
       ],

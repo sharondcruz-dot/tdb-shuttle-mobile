@@ -1,0 +1,108 @@
+{
+  "@@locale": "en",
+
+  "appTitle": "Pilgrim shuttle buses",
+  "@appTitle": {"description": "Title of the trips screen and of the app."},
+
+  "language": "Language",
+  "@language": {"description": "Tooltip and screen-reader label of the language menu."},
+
+  "myBookings": "My bookings",
+  "@myBookings": {"description": "Button and screen title for the pilgrim's own bookings."},
+
+  "routeHeading": "Route",
+  "dateHeading": "Date",
+  "today": "Today",
+  "tomorrow": "Tomorrow",
+
+  "timesInIst": "All times are Indian Standard Time (IST).",
+
+  "chooseRoute": "Choose a route to see the buses.",
+  "loadingRoutes": "Loading routes…",
+  "loadingBuses": "Loading buses…",
+  "noBuses": "No buses on this date. Try another day.",
+
+  "routeNotFound": "That route is not available. Choose a route below.",
+  "@routeNotFound": {"description": "Shown when a shared link names a route that doesn't exist."},
+  "dateNotOnSale": "Buses for that date aren't on sale. Showing today's buses.",
+  "@dateNotOnSale": {"description": "Shown when a shared link names a date outside the 7 days on sale."},
+
+  "seats": "{count, plural, =1{1 seat} other{{count} seats}}",
+  "@seats": {"placeholders": {"count": {"type": "int"}}},
+
+  "seatsLeft": "{remaining} of {capacity} seats left",
+  "@seatsLeft": {"placeholders": {"remaining": {"type": "int"}, "capacity": {"type": "int"}}},
+
+  "full": "Full",
+  "@full": {"description": "A bus with no seats left."},
+  "departed": "Departed",
+  "@departed": {"description": "A bus that has already left."},
+
+  "tripWhen": "{date}, {time} IST",
+  "@tripWhen": {
+    "description": "Departure date and time of a bus.",
+    "placeholders": {"date": {"type": "String"}, "time": {"type": "String"}}
+  },
+
+  "bookedMessage": "Booked {seats}. Booking ID {id}.",
+  "@bookedMessage": {
+    "description": "Shown and announced after a booking succeeds. seats is already formatted, e.g. '2 seats'.",
+    "placeholders": {"seats": {"type": "String"}, "id": {"type": "String"}}
+  },
+
+  "bookSeatsTitle": "Book seats",
+  "pilgrimName": "Pilgrim name",
+  "phoneNumber": "Phone number",
+  "seatsHeading": "Seats",
+  "removeSeat": "Remove a seat",
+  "addSeat": "Add a seat",
+  "upToSeats": "Up to {seats} on this bus.",
+  "@upToSeats": {"placeholders": {"seats": {"type": "String"}}},
+  "bookButton": "Book {seats}",
+  "@bookButton": {"placeholders": {"seats": {"type": "String"}}},
+  "sendingBooking": "Sending your booking. Please stay on this screen.",
+
+  "enterName": "Enter the pilgrim's name",
+  "nameTooShort": "Name must be at least 2 letters",
+  "enterPhone": "Enter a phone number",
+  "invalidPhone": "Enter a 10-digit Indian mobile number",
+
+  "phoneUsedToBook": "The number you booked with",
+  "showMyBookings": "Show my bookings",
+  "enterPhoneToSee": "Enter the phone number you booked with.",
+  "loadingBookings": "Loading your bookings…",
+  "noBookings": "No bookings for +91 {phone}.",
+  "@noBookings": {"placeholders": {"phone": {"type": "String"}}},
+
+  "cancelDialogTitle": "Cancel this booking?",
+  "cancelDialogBody": "{route}, {when}, {seats}. The seats will be released for other pilgrims.",
+  "@cancelDialogBody": {
+    "placeholders": {"route": {"type": "String"}, "when": {"type": "String"}, "seats": {"type": "String"}}
+  },
+  "keepBooking": "Keep booking",
+  "cancelBooking": "Cancel booking",
+
+  "statusBooked": "Booked",
+  "statusCancelled": "Cancelled",
+  "seatsAndBookingId": "{seats} · Booking ID {id}",
+  "@seatsAndBookingId": {"placeholders": {"seats": {"type": "String"}, "id": {"type": "String"}}},
+  "confirmingCancellation": "Confirming the cancellation…",
+  "cannotCancelDeparted": "This bus left at {time} IST, so this booking can't be cancelled.",
+  "@cannotCancelDeparted": {"placeholders": {"time": {"type": "String"}}},
+  "cancelUnconfirmed": "Couldn't confirm the cancellation, so this booking is still shown as active. Check your connection and try again.",
+  "cancelFailed": "Couldn't cancel. {reason}",
+  "@cancelFailed": {"placeholders": {"reason": {"type": "String"}}},
+
+  "retry": "Retry",
+
+  "errorGeneric": "Something went wrong. Please try again.",
+  "errorNetwork": "Network problem. Check your connection and try again.",
+  "errorNotFound": "This could not be found. Please refresh and try again.",
+  "errorInvalidRequest": "Check the details and try again.",
+  "errorDeparted": "This bus has already left.",
+  "errorFull": "This bus is full.",
+  "errorNotEnoughSeats": "Only {seats, plural, =1{1 seat is} other{{seats} seats are}} left on this bus. Choose fewer seats.",
+  "@errorNotEnoughSeats": {"placeholders": {"seats": {"type": "int"}}},
+  "errorAlreadyBooked": "Your earlier booking on this bus went through as booking {id}, for different details. Tap Book again only if you want another booking.",
+  "@errorAlreadyBooked": {"placeholders": {"id": {"type": "String"}}}
+}

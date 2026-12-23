@@ -2,9 +2,12 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderAbstractViewport;
+import 'package:flutter/semantics.dart' show FocusSemanticEvent;
 import 'package:provider/provider.dart';
 
 import '../api/models.dart';
+import '../l10n/l10n.dart';
+import '../state/language.dart';
 import '../state/load.dart';
 import '../state/my_bookings_controller.dart';
 import '../state/trip_search_controller.dart';
@@ -13,14 +16,46 @@ import '../util/ist.dart';
 import 'booking_form_screen.dart';
 import 'my_bookings_screen.dart';
 import 'status_views.dart';
+import 'wrapping_app_bar.dart';
 
 /// Pick a route and a date, then see that day's buses.
-class TripsScreen extends StatelessWidget {
+class TripsScreen extends StatefulWidget {
   const TripsScreen({super.key});
+
+  /// How long after the booking form has closed a screen reader is left to
+  /// announce the trip list, before its focus moves to the booked bus.
+  /// TalkBack waits about half a second before announcing a new screen.
+  static const screenReaderSettleTime = Duration(seconds: 1);
+
+  /// How long after the screen reader's focus moves to the booked bus the
+  /// result is shown, so it is read after the bus instead of being cut off
+  /// by it.
+  static const resultAfterFocusTime = Duration(milliseconds: 500);
+
+  @override
+  State<TripsScreen> createState() => _TripsScreenState();
+}
+
+class _TripsScreenState extends State<TripsScreen> {
+  /// One per trip row, so focus can be put back on the bus just booked.
+  final _tripFocus = <String, FocusNode>{};
+
+  FocusNode _focusFor(String tripId) =>
+      _tripFocus.putIfAbsent(tripId, () => FocusNode(debugLabel: tripId));
+
+  @override
+  void dispose() {
+    _screenReaderSettle?.cancel();
+    for (final node in _tripFocus.values) {
+      node.dispose();
+    }
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final search = context.watch<TripSearchController>();
+    final l10n = context.l10n;
     // While there is an earlier route or date to go back to, the system back
     // button returns to it instead of leaving the app.
     return PopScope(
@@ -29,11 +64,13 @@ class TripsScreen extends StatelessWidget {
         if (!didPop) search.goBack();
       },
       child: Scaffold(
-        appBar: AppBar(
-          title: const Text('Pilgrim shuttle buses'),
+        appBar: wrappingAppBar(
+          context,
+          title: l10n.appTitle,
           actions: [
+            const _LanguageMenu(),
             IconButton(
-              tooltip: 'My bookings',
+              tooltip: l10n.myBookings,
               icon: const Icon(Icons.confirmation_number_outlined),
               onPressed: () => _openMyBookings(context, search),
             ),
@@ -46,13 +83,13 @@ class TripsScreen extends StatelessWidget {
             padding: const EdgeInsets.symmetric(vertical: 8),
             children: [
               if (search.notice case final notice?) _NoticeBanner(notice),
-              const _SectionTitle('Route'),
+              _SectionTitle(l10n.routeHeading),
               _RoutePicker(search: search),
-              const _SectionTitle('Date'),
+              _SectionTitle(l10n.dateHeading),
               _DatePicker(search: search),
-              const Padding(
-                padding: EdgeInsets.fromLTRB(16, 4, 16, 0),
-                child: Text('All times are Indian Standard Time (IST).'),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+                child: Text(l10n.timesInIst),
               ),
               const Divider(height: 24),
               ..._tripSection(context, search),
@@ -65,24 +102,25 @@ class TripsScreen extends StatelessWidget {
 
   List<Widget> _tripSection(BuildContext context, TripSearchController search) {
     final trips = search.trips;
+    final l10n = context.l10n;
     if (search.selectedRouteId == null || trips == null) {
-      return const [
+      return [
         MessageView(
           icon: Icons.directions_bus_outlined,
-          message: 'Choose a route to see the buses.',
+          message: l10n.chooseRoute,
         ),
       ];
     }
     final now = context.read<Clock>().now();
     return switch (trips) {
-      Loading() => const [LoadingView(message: 'Loading buses…')],
+      Loading() => [LoadingView(message: l10n.loadingBuses)],
       LoadFailed(:final error) => [
           MessageView.error(error: error, onRetry: search.loadTrips),
         ],
-      Loaded(value: final list) when list.isEmpty => const [
+      Loaded(value: final list) when list.isEmpty => [
           MessageView(
             icon: Icons.event_busy,
-            message: 'No buses on this date. Try another day.',
+            message: l10n.noBuses,
           ),
         ],
       Loaded(value: final list) => [
@@ -90,6 +128,7 @@ class TripsScreen extends StatelessWidget {
             TripTile(
               trip: trip,
               now: now,
+              focusNode: _focusFor(trip.id),
               onTap: () => _openBooking(context, search, trip),
             ),
         ],
@@ -104,6 +143,7 @@ class TripsScreen extends StatelessWidget {
     final route = search.selectedRoute;
     if (route == null) return;
     final messenger = ScaffoldMessenger.of(context);
+    final l10n = context.l10n;
     final booking = await Navigator.of(context).push<Booking>(
       MaterialPageRoute(
         builder: (_) => BookingFormScreen(trip: trip, route: route),
@@ -114,15 +154,71 @@ class TripsScreen extends StatelessWidget {
       unawaited(search.refreshTripsQuietly());
       return;
     }
+    if (!mounted) return;
     search.applyBooking(booking);
-    messenger.showSnackBar(SnackBar(
-      content: Text('Booked ${seatsLabel(booking.seats)}. '
-          'Booking ID ${booking.id}.'),
-      action: SnackBarAction(
-        label: 'My bookings',
-        onPressed: () => _openMyBookings(context, search, phone: booking.phone),
-      ),
-    ));
+    // An earlier booking's message may still be up: with a screen reader
+    // on, a snackbar with an action stays until it is dismissed, and a new
+    // one would wait behind it.
+    messenger.removeCurrentSnackBar();
+    _focusBookedTrip(
+      booking.tripId,
+      thenShowResult: () => messenger.showSnackBar(SnackBar(
+        content:
+            Text(l10n.bookedMessage(l10n.seats(booking.seats), booking.id)),
+        action: SnackBarAction(
+          label: l10n.myBookings,
+          onPressed: () =>
+              _openMyBookings(context, search, phone: booking.phone),
+        ),
+      )),
+    );
+  }
+
+  Timer? _screenReaderSettle;
+
+  /// Puts focus on the bus just booked, which now shows the seats left,
+  /// rather than leaving it at the top of the screen, then shows the
+  /// result (the snackbar, a live region, is read out as it appears).
+  void _focusBookedTrip(
+    String tripId, {
+    required VoidCallback thenShowResult,
+  }) {
+    // Keyboard focus.
+    final node = _focusFor(tripId)..requestFocus();
+    if (!MediaQuery.accessibleNavigationOf(context)) {
+      thenShowResult();
+      return;
+    }
+    // Screen reader focus is separate and moves only on request. Moving it
+    // makes TalkBack stop what it is saying and read the new item, and as
+    // the booking form closes TalkBack moves its own focus onto the trip
+    // list. So, one at a time: let the form close and TalkBack settle, then
+    // move its focus to the bus, then show the result, which TalkBack
+    // queues after the bus.
+    void moveFocusThenShowResult() {
+      _screenReaderSettle?.cancel();
+      _screenReaderSettle = Timer(TripsScreen.screenReaderSettleTime, () {
+        if (!mounted) return thenShowResult();
+        node.context
+            ?.findRenderObject()
+            ?.sendSemanticsEvent(const FocusSemanticEvent());
+        _screenReaderSettle =
+            Timer(TripsScreen.resultAfterFocusTime, thenShowResult);
+      });
+    }
+
+    final closing = ModalRoute.of(context)?.secondaryAnimation;
+    if (closing == null || closing.isDismissed) {
+      moveFocusThenShowResult();
+      return;
+    }
+    void onStatus(AnimationStatus status) {
+      if (!status.isDismissed) return;
+      closing.removeStatusListener(onStatus);
+      moveFocusThenShowResult();
+    }
+
+    closing.addStatusListener(onStatus);
   }
 
   /// Opens My bookings, looking up [phone] if given or else the number
@@ -145,6 +241,34 @@ class TripsScreen extends StatelessWidget {
   }
 }
 
+/// English / Malayalam. Each language is named in itself, so a pilgrim who
+/// can't read the current one still finds their own.
+class _LanguageMenu extends StatelessWidget {
+  const _LanguageMenu();
+
+  static const _languages = [('en', 'English'), ('ml', 'മലയാളം')];
+
+  @override
+  Widget build(BuildContext context) {
+    final current = Localizations.localeOf(context).languageCode;
+    return PopupMenuButton<String>(
+      tooltip: context.l10n.language,
+      icon: const Icon(Icons.translate),
+      onSelected: (code) =>
+          context.read<LanguageController>().choose(Locale(code)),
+      itemBuilder: (context) => [
+        for (final (code, name) in _languages)
+          CheckedPopupMenuItem(
+            value: code,
+            checked: code == current,
+            // Read out by the screen reader in that language's voice.
+            child: Text(name, locale: Locale(code)),
+          ),
+      ],
+    );
+  }
+}
+
 /// Explains why the screen isn't showing exactly what a link asked for.
 class _NoticeBanner extends StatelessWidget {
   const _NoticeBanner(this.notice);
@@ -154,10 +278,8 @@ class _NoticeBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final message = switch (notice) {
-      SelectionNotice.routeNotFound =>
-        'That route is not available. Choose a route below.',
-      SelectionNotice.dateNotOnSale =>
-        "Buses for that date aren't on sale. Showing today's buses.",
+      SelectionNotice.routeNotFound => context.l10n.routeNotFound,
+      SelectionNotice.dateNotOnSale => context.l10n.dateNotOnSale,
     };
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
@@ -198,7 +320,7 @@ class _RoutePicker extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return switch (search.routes) {
-      Loading() => const LoadingView(message: 'Loading routes…'),
+      Loading() => LoadingView(message: context.l10n.loadingRoutes),
       LoadFailed(:final error) =>
         MessageView.error(error: error, onRetry: search.loadRoutes),
       Loaded(value: final routes) => Padding(
@@ -264,11 +386,19 @@ class _DatePickerState extends State<_DatePicker> {
               padding: const EdgeInsets.only(right: 8),
               child: ChoiceChip(
                 key: isSameDay(date, selected) ? _selectedChip : null,
-                label: Text(switch (i) {
-                  0 => 'Today',
-                  1 => 'Tomorrow',
-                  _ => formatDay(date),
-                }),
+                label: Text(
+                  switch (i) {
+                    0 => context.l10n.today,
+                    1 => context.l10n.tomorrow,
+                    _ => context.day(date),
+                  },
+                  // Read out in full: "Friday 25 December", not "Fri 25 Dec".
+                  semanticsLabel: switch (i) {
+                    0 => '${context.l10n.today}, ${context.fullDay(date)}',
+                    1 => '${context.l10n.tomorrow}, ${context.fullDay(date)}',
+                    _ => context.fullDay(date),
+                  },
+                ),
                 selected: isSameDay(date, selected),
                 onSelected: (_) => search.selectDate(date),
               ),
@@ -304,23 +434,34 @@ class _DatePickerState extends State<_DatePicker> {
 }
 
 class TripTile extends StatelessWidget {
-  const TripTile({super.key, required this.trip, required this.now, this.onTap});
+  const TripTile({
+    super.key,
+    required this.trip,
+    required this.now,
+    this.focusNode,
+    this.onTap,
+  });
 
   final Trip trip;
   final DateTime now;
+  final FocusNode? focusNode;
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final bookable = trip.isBookable(now);
+    final l10n = context.l10n;
     final status = trip.hasDeparted(now)
-        ? 'Departed'
+        ? l10n.departed
         : trip.isFull
-            ? 'Full'
-            : '${trip.remainingSeats} of ${trip.capacity} seats left';
+            ? l10n.full
+            : l10n.seatsLeft(trip.remainingSeats, trip.capacity);
+    final time = context.istTime(trip.departure);
     return ListTile(
+      focusNode: focusNode,
       leading: const Icon(Icons.directions_bus),
-      title: Text(formatIstTime(trip.departure)),
+      // Read out as "10:00 AM IST, 10 of 40 seats left, button".
+      title: Text(time, semanticsLabel: '$time IST'),
       subtitle: Text(status),
       trailing: bookable ? const Icon(Icons.chevron_right) : null,
       enabled: bookable,
